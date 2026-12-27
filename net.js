@@ -52,6 +52,18 @@ export async function lookup(b) {
   hit = await details(hit); if (extra && !hit.synopsis) extra = await details(extra);
   return { ...hit, coverUrl: hit.coverUrl || extra?.coverUrl || '', synopsis: hit.synopsis || extra?.synopsis || '' };
 }
+// Portadas posibles para un libro: primero ediciones en español, luego otras. Solo direcciones de imagen; se muestran desde su origen.
+export async function coverOptions(b, q) {
+  const text = q || [b.title.split(/[:(]/)[0].trim(), b.author.split(',')[0]].join(' ').trim(), es = [], otras = [], add = (l, url, small, t) => { if (url && ![...es, ...otras].some(x => x.url === url)) l.push({ url, small: small || url, t: t || '' }); };
+  const [s, g, any] = await Promise.allSettled([search(text), b.isbn && !q ? search(b.isbn) : null, j(`https://openlibrary.org/search.json?q=${encodeURIComponent(text)}&fields=key,title,author_name,cover_i&limit=12`)]);
+  if (s.status === 'rejected' && any.status === 'rejected') throw s.reason;
+  for (const r of [...(g.value?.list || []), ...(s.value?.list || [])]) add(es, r.coverUrl, r.small, [r.title, r.publisher].filter(Boolean).join(', '));
+  if (b.isbn && !q) { add(es, `https://covers.openlibrary.org/b/isbn/${b.isbn}-L.jpg?default=false`, `https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false`, 'Tu edición'); add(es, `https://books.google.com/books/content?vid=ISBN${b.isbn}&printsec=frontcover&img=1&zoom=1`, '', 'Tu edición, Google'); }
+  const works = [...new Set([...(s.value?.list || []).map(r => r.work), ...(any.value?.docs || []).map(d => d.key)].filter(Boolean))].slice(0, 2);
+  for (const e of await Promise.allSettled(works.map(w => j(`https://openlibrary.org${w}/editions.json?limit=100`)))) for (const x of e.value?.entries || []) for (const c of (x.covers || []).slice(0, 1)) if (c > 0) add((x.languages || []).some(l => l.key === '/languages/spa') ? es : otras, cov(c, 'L'), cov(c, 'M'), [x.title, x.publishers?.[0]].filter(Boolean).join(', '));
+  for (const d of any.value?.docs || []) add(otras, cov(d.cover_i, 'L'), cov(d.cover_i, 'M'), d.title);
+  return { es: es.slice(0, 24), otras: otras.slice(0, 18) };
+}
 export async function search(q) {
   const jobs = [openLibrary(q)]; if (S.set.gkey) jobs.push(google(q, S.set.gkey));
   const r = await Promise.allSettled(jobs);

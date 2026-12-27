@@ -1,11 +1,12 @@
 import { S, open, isPersistent, reload, save, remove, setSet, books, sessions, book, uid, get, put, del, dump, merge, onChange } from './db.js';
 import { openEpub, readMeta, coverBlob, writeEpub, toImage, thumb, estimatePages, cleanIsbn } from './epub.js';
-import { search, details, fetchCover, sync, testKey, lookup } from './net.js';
+import { search, details, fetchCover, sync, testKey, lookup, coverOptions } from './net.js';
 import { parse as parseGR } from './goodreads.js';
 import * as FO from './folder.js';
 import { vShelf, actions as shA, input as shIn } from './shelf.js';
 import { openReader, loadPdf, renderPdf } from './reader.js';
 
+const VER = 6; // igual que el número en sw.js
 const DEMO = !!window.LECTURA_CDN;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -55,7 +56,7 @@ const bar = p => `<div class="bar"><b style="width:${Math.min(100, Math.max(0, p
 const stars = n => n ? `<span class="st" role="img" aria-label="${n} de 5 estrellas">${[1, 2, 3, 4, 5].map(i => `<svg class="${i <= n ? 'on' : ''}"><use href="#i-star"/></svg>`).join('')}</span>` : '';
 const starBtns = (n, a = 'rate') => `<div class="stars" role="group" aria-label="Puntuación">${[1, 2, 3, 4, 5].map(i => `<button type="button" class="${i <= n ? 'on' : ''}" data-a="${a}" data-n="${i}" aria-label="${plur(i, 'estrella', 'estrellas')}" aria-pressed="${i === n}">${ico('star')}</button>`).join('')}</div>`;
 let tt; function toast(t, undo) { const T = $('#toast'); T.textContent = t; if (undo) { const b = document.createElement('button'); b.textContent = 'Deshacer'; b.onclick = () => { T.classList.remove('on'); undo(); }; T.append(b); } T.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => T.classList.remove('on'), undo ? 7000 : 3500); }
-function ask(t, yes, bad) { return new Promise(r => { const d = $('#ask'); d.innerHTML = `<div class="in"><p>${esc(t)}</p><div class="btns"><button class="btn" data-v="">Cancelar</button><button class="btn ${bad ? 'bad' : 'pri'}" data-v="1">${esc(yes)}</button></div></div>`; let v = false; d.onclick = e => { const b = e.target.closest('button'); if (b) { v = !!b.dataset.v; d.close(); } }; d.onclose = () => r(v); d.showModal(); }); }
+function ask(t, yes, bad, alt) { return new Promise(r => { const d = $('#ask'); d.innerHTML = `<div class="in"><p>${esc(t)}</p><div class="btns"><button class="btn" data-v="">Cancelar</button>${alt ? `<button class="btn" data-v="alt">${esc(alt)}</button>` : ''}<button class="btn ${bad ? 'bad' : 'pri'}" data-v="1">${esc(yes)}</button></div></div>`; let v = false; d.onclick = e => { const b = e.target.closest('button'); if (b) { v = b.dataset.v === 'alt' ? 'alt' : !!b.dataset.v; d.close(); } }; d.onclose = () => r(v); d.showModal(); }); }
 let onSheetClose = null;
 function openSheet(title, html) { sheet.innerHTML = `<div class="sh"><h2>${esc(title)}</h2><button class="ic" data-a="close" aria-label="Cerrar">${ico('x')}</button></div>${html}`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 sheet.addEventListener('close', () => { if (sheet.open) return; onSheetClose?.(); onSheetClose = null; sheet.innerHTML = ''; });
@@ -114,15 +115,19 @@ function vLibro(id) {
   V.innerHTML = `<div class="top" style="padding-bottom:6px"><a class="ic" style="margin-left:-12px;color:inherit" href="#estanteria" aria-label="Volver a la estantería">${ico('back')}</a><button class="btn" data-a="edit" data-id="${id}">Editar</button></div>
   <div class="fich">${cover(b)}<div><h1>${esc(b.title)}</h1><p class="mute" style="margin:8px 0 0">${esc(b.author)}</p>${starBtns(b.rating || 0)}</div></div>
   <div style="margin-top:22px"><div class="row2"><span class="big">${nf(b.pct)} %</span><span class="mute">${estado(b)}</span></div><div style="margin:8px 0">${bar(b.pct)}</div>${pr ? `<p class="mute small">${pr}</p>` : ''}</div>
-  <div class="btns"><button class="btn pri" data-a="log" data-id="${id}">Registrar avance</button>${b.hasFile ? `<a class="btn pink" href="#leer-${id}">Leer</a>` : ''}</div>
+  <div class="btns">${b.status === 'terminado' ? `<button class="btn pri" data-a="ses" data-id="${id}">Agregar sesión</button>` : `<button class="btn pri" data-a="log" data-id="${id}">Registrar avance</button>`}<button class="btn" data-a="cov" data-id="${id}">${b.thumb || b.coverUrl ? 'Cambiar portada' : 'Buscar portada'}</button>${b.hasFile ? `<a class="btn pink" href="#leer-${id}">Leer</a>` : ''}</div>
   <label for="bst">Estado</label><select id="bst" data-id="${id}">${Object.entries(ST).map(([k, t]) => `<option value="${k}" ${b.status === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
   <div class="duo"><div>${b.synopsis ? `<h2>Sinopsis</h2><p class="syn ${b.synopsis.length > 380 ? 'cut' : ''}">${esc(b.synopsis)}</p>${b.synopsis.length > 380 ? '<button class="link" data-a="more">Leer completa</button>' : ''}` : ''}
   <h2>Tu reseña</h2><textarea id="brev" data-id="${id}" placeholder="Qué te pareció, qué quieres recordar" aria-label="Tu reseña">${esc(b.review)}</textarea></div>
   <div><h2>Datos del libro</h2><dl>${dl.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><button class="link" data-a="complete" data-id="${id}">Completar datos en línea</button></div></div>
   <h2>Archivo</h2>${b.hasFile ? `<p class="mute">${b.fileType === 'pdf' ? 'PDF' : 'ePub'} guardado en este dispositivo.${FO.pathOf(b) && !FO.pending().includes(b) ? `<br>En tu carpeta: ${esc(FO.name())}/${esc(FO.pathOf(b))}` : FO.name() ? '<br>Pendiente de copiar a tu carpeta.' : ''}</p><div class="btns">${canSend(b) ? `<button class="btn pri" data-a="send" data-id="${id}">Enviar a otra app</button>` : ''}${b.fileType === 'epub' ? `<button class="btn" data-a="epubedit" data-id="${id}">Editar metadatos del ePub</button>` : ''}<button class="btn" data-a="dl" data-id="${id}">Descargar</button><button class="btn bad" data-a="rmfile" data-id="${id}">Quitar archivo</button></div>` : `<p class="mute">Adjunta un ePub o PDF para leerlo aquí. El avance se anota solo.</p><button class="btn" data-a="attach" data-id="${id}">Adjuntar archivo</button>`}
   <h2>Citas</h2>${(b.quotes || []).map((q, i) => `<blockquote><div>${esc(q.t)}${q.p ? `<small>${esc(q.p)}</small>` : ''}</div><button class="ic" data-a="rmquote" data-id="${id}" data-i="${i}" aria-label="Borrar cita">${ico('x')}</button></blockquote>`).join('')}<button class="link" data-a="quote" data-id="${id}">Agregar una cita</button>
-  <h2>Sesiones</h2>${ss.slice(0, 40).map(s => `<div class="ses"><div><b>${fecha(s.date)}</b><div class="mute small">${[s.pages ? plur(Math.round(s.pages), 'página', 'páginas') : '', s.minutes ? hm(s.minutes) : '', `llegaste al ${nf(s.to)} %`].filter(Boolean).join(' · ')}${s.note ? `<br>${esc(s.note)}` : ''}</div></div><button class="ic" data-a="rmses" data-id="${s.id}" aria-label="Borrar sesión del ${fecha(s.date)}">${ico('x')}</button></div>`).join('') || '<p class="mute">Aún no has registrado sesiones con este libro.</p>'}
+  <h2>Sesiones</h2>${sesList(ss)}<button class="link" data-a="ses" data-id="${id}">Agregar una sesión a mano</button>
   <div class="btns" style="margin-top:32px"><button class="btn bad" data-a="rmbook" data-id="${id}">Eliminar libro</button></div>`;
+}
+function sesList(ss) {
+  const row = s => `<div class="ses"><div><b>${fecha(s.date)}</b><div class="mute small">${[s.pages ? plur(Math.round(s.pages), 'página', 'páginas') : '', s.minutes ? hm(s.minutes) : '', s.to != null ? `llegaste al ${nf(s.to)} %` : ''].filter(Boolean).join(' · ')}${s.note ? `<br>${esc(s.note)}` : ''}</div></div><div style="display:flex"><button class="link" data-a="sesed" data-id="${s.bookId}" data-s="${s.id}" aria-label="Editar sesión del ${fecha(s.date)}">Editar</button><button class="ic" data-a="rmses" data-id="${s.id}" aria-label="Borrar sesión del ${fecha(s.date)}">${ico('x')}</button></div></div>`;
+  return ss.length ? ss.slice(0, 12).map(row).join('') + (ss.length > 12 ? `<details><summary class="more">Ver ${plur(ss.length - 12, 'sesión más', 'sesiones más')}</summary>${ss.slice(12).map(row).join('')}</details>` : '') : '<p class="mute">Aún no has registrado sesiones con este libro.</p>';
 }
 const idioma = c => { if (!c) return ''; try { const s = new Intl.DisplayNames('es', { type: 'language' }).of(c.replace('_', '-')); return s[0].toUpperCase() + s.slice(1); } catch { return c; } };
 
@@ -133,7 +138,7 @@ function vStats() {
   const all = sessions(), yrs = [...new Set([...all.map(s => s.date.slice(0, 4)), ...books().filter(b => b.finished).map(b => b.finished.slice(0, 4)), ymd().slice(0, 4)])].sort().reverse();
   if (year && !yrs.includes(year)) year = '';
   const inY = d => !year || d?.startsWith(year), ss = all.filter(s => inY(s.date)), fin = books().filter(b => b.status === 'terminado' && inY(b.finished)), rated = fin.filter(b => b.rating);
-  const D = porDia(), r = rachas(D), con = new Set(all.map(s => s.bookId)), pag = ss.reduce((a, s) => a + (s.pages || 0), 0) + fin.filter(b => !con.has(b.id) && b.format !== 'audio').reduce((a, b) => a + (b.pages || 0), 0), min = ss.reduce((a, s) => a + (s.minutes || 0), 0), days = new Set(ss.map(s => s.date)).size;
+  const D = porDia(), r = rachas(D), reg = all.reduce((m, s) => { m[s.bookId] = (m[s.bookId] || 0) + (s.pages || 0); return m; }, {}), pag = ss.reduce((a, s) => a + (s.pages || 0), 0) + fin.filter(b => b.format !== 'audio').reduce((a, b) => a + Math.max(0, (b.pages || 0) - (reg[b.id] || 0)), 0), min = ss.reduce((a, s) => a + (s.minutes || 0), 0), days = new Set(ss.map(s => s.date)).size;
   const Y = year || ymd().slice(0, 4), M = 'EFMAMJJASOND', mp = Array(12).fill(0), mm = Array(12).fill(0), mb = Array(12).fill(0);
   all.filter(s => s.date.startsWith(Y)).forEach(s => { mp[+s.date.slice(5, 7) - 1] += s.pages || 0; mm[+s.date.slice(5, 7) - 1] += s.minutes || 0; }); books().filter(b => b.status === 'terminado' && b.finished?.startsWith(Y)).forEach(b => mb[+b.finished.slice(5, 7) - 1]++);
   const cols = (a, f = nf) => { const mx = Math.max(1, ...a); return `<div class="cols">${a.map((v, i) => `<div title="${f(v)}"><span>${v ? f(v) : ''}</span><b style="height:${v / mx * 140}px"></b>${M[i]}</div>`).join('')}</div>`; };
@@ -162,13 +167,16 @@ function vAj() {
   <h2>Editar un ePub suelto</h2><p class="mute">Cambia los metadatos y la portada de un archivo y descárgalo, sin agregarlo a tu biblioteca.</p><button class="btn" data-a="epubfile">Elegir ePub</button>
   <h2>Copia de seguridad</h2><p class="mute">Para pasar todo a otro dispositivo: guarda la copia aquí, envíala (por Drive, correo o cable) y ábrela allá con «Cargar copia». Si ya hay libros, se combinan sin duplicarse.</p><div class="btns"><button class="btn pri" data-a="exportall">Guardar copia completa</button><button class="btn" data-a="export">Solo datos, sin archivos</button><button class="btn" data-a="import">Cargar copia</button></div><p class="mute small">La completa incluye tus ePub y PDF. ${s.lastBackup ? 'Última copia: ' + new Date(s.lastBackup).toLocaleDateString('es', { dateStyle: 'medium' }) + '.' : 'Aún no has guardado ninguna.'}</p>
   <h2>Traer libros de Goodreads</h2><p class="mute">Abre <a href="https://www.goodreads.com/review/import" target="_blank" rel="noopener">la página de exportación</a> en un navegador (mejor en computadora; la app de Goodreads no la tiene), pulsa Export Library y descarga el archivo. Después elígelo aquí.</p><div class="btns"><button class="btn" data-a="goodreads">Elegir archivo de Goodreads</button></div>
-  ${DEMO || !faltan().length ? '' : `<h2>Completar fichas</h2><p class="mute">${plur(faltan().length, 'libro no tiene', 'libros no tienen')} portada o sinopsis. Puedes buscarlas todas en línea; tus datos no se cambian.</p><button class="btn" data-a="fill" id="bfill">${filling ? 'Detener' : 'Buscar portadas y sinopsis'}</button><p class="mute small" id="fillp" role="status" style="margin-top:8px"></p>`}
+  ${!sinPortada().length && !sinSesiones().length && !faltan().length ? '' : `<h2>Completar tus libros</h2>
+  ${!DEMO && faltan().length ? `<p class="mute">${plur(faltan().length, 'libro no tiene', 'libros no tienen')} portada o sinopsis. La búsqueda automática los recorre todos; deja la app abierta.</p><button class="btn pri" data-a="fill" id="bfill">${filling ? 'Detener' : 'Buscar automáticamente'}</button><p class="mute small" id="fillp" role="status" style="margin-top:8px"></p>` : ''}
+  ${sinPortada().length ? `<p class="mute" style="margin-top:16px">${plur(sinPortada().length, 'libro sigue', 'libros siguen')} sin portada. Elígelas tú, un libro tras otro.</p><button class="btn" data-a="qcov">Elegir portadas</button>` : ''}
+  ${sinSesiones().length ? `<p class="mute" style="margin-top:20px">${plur(sinSesiones().length, 'libro terminado no tiene', 'libros terminados no tienen')} sesiones de lectura.</p><button class="btn" data-a="qses">Agregar sesiones</button>` : ''}`}
   ${DEMO ? '<div class="note">Estás en la versión de prueba. La búsqueda en línea y la sincronización entre dispositivos funcionan en la app instalada.</div>' : `
   <h2>Sincronizar dispositivos</h2><p class="mute">Usa una cuenta gratuita de GitHub: tus datos se guardan en un gist secreto (cualquiera que tenga su enlace podría verlo). Crea un token clásico con solo el permiso «gist» y pégalo en cada dispositivo. Los archivos ePub y PDF no se sincronizan.</p>
   <a class="link" href="https://github.com/settings/tokens/new?scopes=gist&description=Lectura" target="_blank" rel="noopener">Crear el token en GitHub</a>
   <label for="tok">Token</label><input id="tok" type="password" autocomplete="off" value="${s.token ? '••••••••' : ''}" placeholder="ghp_…"><p class="mute small" style="margin-top:6px">Se guarda solo en este dispositivo.</p>
   <div class="btns"><button class="btn pri" data-a="sync">Sincronizar ahora</button>${s.token ? '<button class="btn bad" data-a="unsync">Desconectar</button>' : ''}</div><p class="mute small">${s.lastSync ? 'Última vez: ' + new Date(s.lastSync).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' }) : ''}</p>
-  <h2>Fuentes de datos</h2><p class="mute">Open Library funciona sin clave. Con una clave gratuita de Google Books aparecen más libros y sinopsis en español.</p><ol class="mute" style="padding-left:20px"><li>Entra con tu cuenta de Google y crea un proyecto: <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">abrir</a>.</li><li>Pulsa «Habilitar» en Books API: <a href="https://console.cloud.google.com/apis/library/books.googleapis.com" target="_blank" rel="noopener">abrir</a>.</li><li>En Credenciales, crea una «Clave de API»: <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">abrir</a>. Si pide una restricción, elige «Books API». Copia la clave y pégala aquí.</li></ol><label for="gk">Clave de Google Books</label><input id="gk" autocomplete="off" value="${esc(s.gkey || '')}" placeholder="AIza…"><div class="btns"><button class="btn" data-a="testkey">Guardar y probar</button></div>`}`;
+  <h2>Fuentes de datos</h2><p class="mute">Open Library funciona sin clave. Con una clave gratuita de Google Books aparecen más libros y sinopsis en español.</p><ol class="mute" style="padding-left:20px"><li>Entra con tu cuenta de Google y crea un proyecto: <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">abrir</a>.</li><li>Pulsa «Habilitar» en Books API: <a href="https://console.cloud.google.com/apis/library/books.googleapis.com" target="_blank" rel="noopener">abrir</a>.</li><li>En Credenciales, crea una «Clave de API»: <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">abrir</a>. Si pide una restricción, elige «Books API». Copia la clave y pégala aquí.</li></ol><label for="gk">Clave de Google Books</label><input id="gk" autocomplete="off" value="${esc(s.gkey || '')}" placeholder="AIza…"><div class="btns"><button class="btn" data-a="testkey">Guardar y probar</button></div>`}<p class="mute small" style="margin-top:32px">Versión ${VER}</p>`;
 }
 const faltan = () => books().filter(b => !(b.thumb || b.coverUrl) || !b.synopsis);
 let filling = false;
@@ -254,6 +262,77 @@ async function submitLog() {
   if (r.fin) finishSheet(b); else toast(!before && ok(porDia()[ymd()]) ? `Meta de hoy cumplida. Racha: ${plur(rachas(porDia()).c, 'día', 'días')}.` : 'Avance guardado.', r.undo);
 }
 function finishSheet(b) { openSheet('Terminaste el libro', `<div class="in"><p><b>${esc(b.title)}</b></p><p class="mute">¿Cuántas estrellas le das?</p><div data-id="${b.id}">${starBtns(b.rating || 0, 'ratefin')}</div><label for="frev">Reseña</label><textarea id="frev" placeholder="Opcional">${esc(b.review)}</textarea><div class="foot"><button class="btn pri" data-a="finok" data-id="${b.id}">Listo</button></div></div>`); }
+
+/* ---------- Sesiones a mano y portadas ---------- */
+const sinPortada = () => books().filter(b => !b.thumb && !b.coverUrl);
+const sinSesiones = () => { const c = new Set(sessions().map(s => s.bookId)); return books().filter(b => b.status === 'terminado' && !c.has(b.id)).sort((a, b) => (b.finished || '').localeCompare(a.finished || '')); };
+let Q = null, SE = {}, CB = null; // Q: recorrido libro por libro { f, ids, i }
+const qHead = () => Q ? `<p class="mute small">Libro ${Q.i + 1} de ${Q.ids.length}</p>` : '', qSkip = () => Q ? '<button type="button" class="btn" data-a="qnext">Omitir</button>' : '';
+function qStart(f, l) { if (!l.length) return; Q = { f, ids: l.map(b => b.id), i: 0 }; f(Q.ids[0]); onSheetClose = () => { Q = null; route(); }; }
+function qNext() { if (!Q) { sheet.close(); return; } while (++Q.i < Q.ids.length && !book(Q.ids[Q.i])); if (Q.i >= Q.ids.length) { sheet.close(); toast('Llegaste al último libro.'); } else Q.f(Q.ids[Q.i]); }
+const fld = (id, t, v = '', ex = 'inputmode="numeric" placeholder="Opcional"', ty = 'text') => `<div><label for="ss-${id}">${t}</label><input id="ss-${id}" type="${ty}" autocomplete="off" value="${esc(v)}" ${ex}></div>`;
+function sesSheet(id, sid) {
+  const b = book(id), s = sid && sessions().find(x => x.id === sid); if (!b || (sid && !s)) return; SE = { id, sid, mode: 'uno' };
+  openSheet(s ? 'Editar sesión' : 'Agregar sesión', `<form id="fses">${qHead()}<h3>${esc(b.title)}</h3><p class="mute" style="margin:4px 0 12px">${esc(b.author)}${b.finished ? `<br>Terminado el ${fecha(b.finished)}` : ''}</p>${s ? '' : seg('smode', [['uno', 'Un día'], ['varios', 'Varios días']], 'uno', 'smode')}<div id="sx"></div><p class="mute small" id="ssum" role="status" style="margin-top:12px"></p><p class="err" id="serr" role="alert"></p><div class="foot btns"><button class="btn pri">Guardar</button>${qSkip()}</div></form>`); drawSes(s);
+}
+function drawSes(s) {
+  const b = book(SE.id), a = b.format === 'audio', d = `max="${ymd()}" required`, reg = sessions().filter(x => x.bookId === b.id).reduce((n, x) => n + (x.pages || 0), 0);
+  $('#sx').innerHTML = SE.mode === 'uno' ? `<div class="two">${fld('d', 'Fecha', s?.date || b.finished || ymd(), d, 'date')}${a ? '' : fld('p', 'Páginas leídas', s ? s.pages || '' : '')}${fld('m', a ? 'Minutos escuchados' : 'Minutos', s ? s.minutes || '' : '')}${s || !['leyendo', 'pendiente', 'pausado'].includes(b.status) ? '' : fld('t', 'Llegaste al (%)')}</div><label for="ss-n">Nota</label><input id="ss-n" value="${esc(s?.note || '')}" placeholder="Opcional">`
+    : `<div class="two">${fld('a', 'Desde', b.started || '', d, 'date')}${fld('z', 'Hasta', b.finished || '', d, 'date')}${a ? '' : fld('p', 'Páginas en total', b.status === 'terminado' ? Math.max(0, Math.round((b.pages || 0) - reg)) || '' : '')}${fld('m', a ? 'Minutos en total' : 'Horas en total', a ? Math.round(b.minutes || 0) || '' : '', 'inputmode="decimal" placeholder="Opcional"')}</div><label for="ss-w">Días en que leías</label><select id="ss-w"><option value="t">Todos los días</option><option value="s">De lunes a viernes</option><option value="f">Fines de semana</option></select>`;
+  sesPreview();
+}
+const nn = i => { const v = $('#ss-' + i)?.value.trim() || ''; return !v ? 0 : /^\d+([.,]\d+)?$/.test(v) ? num(v) : NaN; };
+function sesPlan() { // devuelve { err } o { l: sesiones }
+  const g = i => $('#ss-' + i)?.value || '', b = book(SE.id), a = b.format === 'audio', p = nn('p'), m = nn('m') * (SE.mode === 'varios' && !a ? 60 : 1);
+  if (isNaN(p) || isNaN(m) || isNaN(nn('t'))) return { err: 'Usa solo números.' };
+  if (SE.mode === 'uno') { const d = g('d'); if (!d || d > ymd()) return { err: 'Elige una fecha de hoy o anterior.' }; if (nn('t') > 100) return { err: 'El porcentaje va de 0 a 100.' }; if (m > 1440) return { err: 'Un día tiene 1440 minutos.' }; if (!p && !m) return { err: a ? 'Escribe los minutos.' : 'Escribe las páginas o los minutos.' }; return { l: [{ date: d, pages: p, minutes: m }] }; }
+  const x = g('a'), z = g('z'), w = g('w'); if (!x || !z) return { err: 'Elige la fecha de inicio y la de fin.' }; if (x > z) return { err: 'La fecha de inicio va antes que la de fin.' }; if (z > ymd()) return { err: 'La fecha de fin no puede ser futura.' }; if (!p && !m) return { err: a ? 'Escribe los minutos en total.' : 'Escribe las páginas o las horas en total.' };
+  const ds = []; for (let d = x; d <= z; d = addD(d, 1)) { const k = dt(d).getDay(), fin = k === 0 || k === 6; if (w === 't' || (w === 'f') === fin) ds.push(d); if (ds.length > 400) return { err: 'El periodo es demasiado largo. Usa como máximo 400 días.' }; }
+  if (!ds.length) return { err: 'En esas fechas no hay ningún día de los que elegiste.' };
+  if (m / ds.length > 1440) return { err: 'Son más horas de las que caben en esos días.' };
+  const cut = (t, i) => Math.round(t * (i + 1) / ds.length) - Math.round(t * i / ds.length);
+  return { l: ds.map((date, i) => ({ date, pages: cut(p, i), minutes: cut(m, i) })).filter(s => s.pages || s.minutes) };
+}
+function sesPreview() { const S0 = $('#ssum'); if (!S0) return; $('#serr').textContent = ''; const { l } = SE.mode === 'varios' ? sesPlan() : {}; if (!l) { S0.textContent = SE.mode === 'varios' ? 'Reparte la lectura por igual entre los días. Es una estimación y cuenta para tus rachas y estadísticas.' : ''; return; } const t = l.reduce((a, s) => [a[0] + s.pages, a[1] + s.minutes], [0, 0]); S0.textContent = `Se crearán ${plur(l.length, 'sesión', 'sesiones')}${t[0] ? `, de unas ${nf(t[0] / l.length)} páginas` : ''}${t[1] ? `${t[0] ? ' y' : ', de unos'} ${hm(t[1] / l.length)}` : ''} cada una. Es una estimación y cuenta para tus rachas y estadísticas.`; }
+async function submitSes() {
+  const { l, err } = sesPlan(); if (err) { $('#serr').textContent = err; return; }
+  const b = book(SE.id), note = $('#ss-n')?.value.trim() || '';
+  if (SE.sid) { const s = sessions().find(x => x.id === SE.sid); Object.assign(s, l[0], { note }); await save('sessions', s); sheet.close(); route(); toast('Sesión actualizada.'); return; }
+  $('#fses .pri').disabled = true; const prev = structuredClone(b), to = SE.mode === 'uno' ? Math.min(100, nn('t')) : 0, g = l.length > 1 ? uid() : '', ids = [];
+  for (const [i, x] of l.entries()) { const s = { id: uid(), bookId: b.id, ...x, ts: dt(x.date).getTime() + i, from: to ? b.pct || 0 : null, to: to || null, note, man: true, ...(g && { g }) }; ids.push(s.id); await save('sessions', s); }
+  // Un libro terminado sigue terminado; solo se completan las fechas que faltaban.
+  if (b.status === 'pendiente') b.status = 'leyendo'; if (!b.started || l[0].date < b.started) b.started = l[0].date;
+  if (b.status === 'terminado' && !b.finished && SE.mode === 'varios') b.finished = $('#ss-z').value;
+  if (b.status !== 'terminado' && to > (b.pct || 0)) b.pct = to;
+  const fin = b.status !== 'terminado' && b.pct >= 99.95; if (fin) { b.status = 'terminado'; b.pct = 100; b.finished = l[0].date; }
+  await save('books', b); persist();
+  const undo = async () => { for (const i of ids) await remove('sessions', i); await save('books', prev); route(); };
+  if (Q) { qNext(); return; } sheet.close(); route(); if (fin) finishSheet(b); else toast(l.length > 1 ? `${l.length} sesiones guardadas.` : 'Sesión guardada.', undo);
+}
+function covSheet(id) {
+  const b = book(id); if (!b) return; CB = b;
+  openSheet('Elegir portada', `<form id="fcov">${qHead()}<h3>${esc(b.title)}</h3><p class="mute" style="margin:4px 0 0">${esc(b.author)}</p><label for="cq">Buscar en línea</label><div class="sq"><input id="cq" type="search" enterkeyhint="search" autocomplete="off" value="${esc([b.title.split(/[:(]/)[0].trim(), b.author.split(',')[0]].join(' ').trim())}"><button class="btn pri">Buscar</button></div><div id="cres"></div><div class="foot btns"><button type="button" class="btn" data-a="covfile">Imagen del teléfono</button>${qSkip()}</div></form>`); loadCovers();
+}
+let covN = 0;
+async function loadCovers(q) {
+  const R = $('#cres'), my = ++covN, b = CB; if (DEMO) { R.innerHTML = '<p class="note">La búsqueda en línea está activa en la app instalada. Aquí puedes usar una imagen del teléfono.</p>'; return; }
+  R.innerHTML = '<p class="load">Buscando portadas…</p>'; $('#cq').blur();
+  try {
+    const o = await coverOptions(b, q?.trim()), pic = l => `<div class="covs">${l.map(x => `<button type="button" data-a="covpick" data-u="${esc(x.url)}"><img src="${esc(x.small)}" alt="${esc(x.t || 'Portada')}" data-opt></button>`).join('')}</div>`;
+    if (my !== covN || !$('#cres')) return;
+    R.innerHTML = (o.es.length ? '<h4>En español</h4>' + pic(o.es) : '') + (o.otras.length ? '<h4>Otras ediciones</h4>' + pic(o.otras) : '') || '<p class="note">No encontré portadas. Prueba solo con el título, o usa una imagen del teléfono.</p>';
+  } catch { if (my === covN && $('#cres')) R.innerHTML = `<p class="note">${navigator.onLine ? 'El catálogo no respondió. Inténtalo de nuevo en un momento.' : 'No tienes conexión.'}</p>`; }
+}
+// Quita del listado las imágenes que no existen o llegan vacías.
+const dropOpt = i => { const g = i.closest('.covs'); i.parentElement.remove(); if (g && !g.children.length) { const h = g.previousElementSibling; g.remove(); if (h?.tagName === 'H4') h.remove(); const R = $('#cres'); if (R && !R.children.length) R.innerHTML = '<p class="note">No encontré portadas. Prueba solo con el título, o usa una imagen del teléfono.</p>'; } };
+document.addEventListener('error', e => { if (e.target.matches?.('[data-opt]')) dropOpt(e.target); }, true);
+document.addEventListener('load', e => { if (e.target.matches?.('[data-opt]') && e.target.naturalWidth < 40) dropOpt(e.target); }, true);
+async function setCover(p) { const b = CB, prev = { thumb: b.thumb || '', coverUrl: b.coverUrl || '' }; Object.assign(b, p); await save('books', b); if (Q) { qNext(); return; } sheet.close(); route(); toast('Portada guardada.', async () => { Object.assign(b, prev); await save('books', b); route(); }); }
+const queueA = {
+  ses: t => sesSheet(t.id), sesed: t => sesSheet(t.id, t.s), cov: t => covSheet(t.id), qnext: qNext, qses: () => qStart(sesSheet, sinSesiones()), qcov: () => qStart(covSheet, sinPortada()),
+  smode: (t, e) => { SE.mode = t.v; $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); drawSes(); },
+  covpick: t => setCover({ coverUrl: t.u, thumb: '' }), covfile: () => pickFile('image/*', async f => { try { await setCover({ thumb: await thumb(f) }); } catch { toast('No se pudo leer esa imagen.'); } })
+};
 
 /* ---------- Agregar y editar libros ---------- */
 let target = null, results = [], stream = null;
@@ -370,7 +449,7 @@ async function startReader(id) {
 
 /* ---------- Acciones ---------- */
 const A = {
-  ...shA,
+  ...shA, ...queueA,
   close: () => sheet.close(), add: addSheet, scan, log: t => logSheet(t.id), more: (_, e) => { $('.syn').classList.remove('cut'); e.remove(); },
   mode: (t, e) => { L.minutes = $('#lmin')?.value || L.minutes; L.note = $('#ln').value; L.date = $('#ld').value || L.date; L.mode = t.v; drawLog(); $(`[data-v=${t.v}]`, sheet)?.focus(); },
   seg: (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); if (e.parentElement.dataset.name === 'format') $('#eaud').hidden = t.v !== 'audio'; },
@@ -385,7 +464,9 @@ const A = {
   dl: async t => { const b = book(t.id); download(await get('files', t.id), b.title + '.' + b.fileType); },
   rmfile: async t => { if (await ask(`Se quitará el archivo de la app${FO.pathOf(book(t.id)) ? ' y su copia de tu carpeta' : ''}. La ficha y tus avances se conservan.`, 'Quitar archivo', true)) { const b = book(t.id); if (FO.pathOf(b)) await FO.request(); await FO.drop(b.id); await del('files', b.id); b.hasFile = false; await save('books', b); route(); } },
   rmbook: async t => { if (await ask(`Se eliminará el libro con sus sesiones, citas y archivo${FO.pathOf(book(t.id)) ? ', también de tu carpeta' : ''}. No se puede deshacer.`, 'Eliminar libro', true)) { if (FO.pathOf(book(t.id))) await FO.request(); await FO.drop(t.id); await remove('books', t.id); location.hash = 'estanteria'; toast('Libro eliminado.'); } },
-  rmses: async t => { const s = sessions().find(s => s.id === t.id); if (!s || !await ask('¿Borrar esta sesión?', 'Borrar sesión', true)) return; const b = book(s.bookId), last = sessions().filter(x => x.bookId === s.bookId).sort((a, b) => b.ts - a.ts)[0]; await remove('sessions', s.id); if (b && last.id === s.id) { b.pct = s.from; if (b.status === 'terminado') { b.status = 'leyendo'; b.finished = ''; } await save('books', b); } route(); },
+  rmses: async t => { const s = sessions().find(s => s.id === t.id); if (!s) return;
+    const gr = s.g ? sessions().filter(x => x.g === s.g) : [], v = gr.length > 1 ? await ask(`Esta sesión es parte de un periodo de ${gr.length} sesiones.`, 'Borrar todo el periodo', true, 'Solo esta') : await ask('¿Borrar esta sesión?', 'Borrar sesión', true); if (!v) return;
+    if (s.man) { for (const x of v === true && gr.length ? gr : [s]) await remove('sessions', x.id); const y = scrollY; route(); scrollTo(0, y); return; } const b = book(s.bookId), last = sessions().filter(x => x.bookId === s.bookId && !x.man).sort((a, b) => b.ts - a.ts)[0]; await remove('sessions', s.id); if (b && last.id === s.id) { b.pct = s.from; if (b.status === 'terminado') { b.status = 'leyendo'; b.finished = ''; } await save('books', b); } route(); },
   rate: async t => { const b = book(location.hash.slice(7)), n = +t.n; b.rating = b.rating === n ? 0 : n; await save('books', b); const y = scrollY; route(); scrollTo(0, y); },
   ratefin: async (t, e) => { const p = e.parentElement.parentElement, b = book(p.dataset.id); b.rating = +t.n; await save('books', b); p.innerHTML = starBtns(b.rating, 'ratefin'); },
   finok: async t => { const b = book(t.id); b.review = $('#frev').value.trim(); await save('books', b); sheet.close(); route(); },
@@ -415,7 +496,7 @@ const A = {
   grok: async (_, e) => {
     e.disabled = true; e.textContent = 'Guardando…'; const l = GR; GR = null; let n = 0;
     for (const { b, old } of l) { if (!old) { await save('books', b); n++; continue; } let ch = false; for (const k of ['isbn', 'publisher', 'published', 'firstYear', 'series', 'seriesIndex', 'pages', 'rating', 'review', 'finished', 'subjects']) if (Array.isArray(b[k]) ? b[k].length && !old[k]?.length : b[k] && !old[k] && !(k === 'finished' && old.status !== 'terminado')) { old[k] = b[k]; ch = true; } if (ch) await save('books', old); }
-    persist(); sheet.close(); F.st = F.fmt = F.q = ''; location.hash = 'estanteria'; route(); toast(`${plur(n, 'libro nuevo', 'libros nuevos')} en tu biblioteca.${DEMO ? '' : ' En Ajustes puedes buscar sus portadas.'}`);
+    persist(); sheet.close(); F.st = F.fmt = F.q = ''; location.hash = 'estanteria'; route(); toast(`${plur(n, 'libro nuevo', 'libros nuevos')} en tu biblioteca.${DEMO ? '' : ' En Ajustes puedes buscar sus portadas y agregar sesiones.'}`);
   },
   testkey: async (_, e) => { const k = $('#gk').value.trim(); if (!k) return toast('Pega primero la clave.'); await setSet({ gkey: k }); e.disabled = true; e.textContent = 'Probando…'; const m = await testKey(k); toast(m || 'La clave funciona.'); e.disabled = false; e.textContent = 'Guardar y probar'; },
   sync: async (_, e) => { const v = $('#tok').value.trim(); if (v && !v.startsWith('•')) await setSet({ token: v, gistId: '' }); if (!S.set.token) return toast('Pega primero tu token de GitHub.'); e.disabled = true; e.textContent = 'Sincronizando…'; try { await sync(); toast('Todo sincronizado.'); } catch (x) { toast(x.message); } route(); },
@@ -443,13 +524,14 @@ const A = {
 document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t && A[t.dataset.a]) A[t.dataset.a](t.dataset, t); });
 document.addEventListener('submit', e => {
   e.preventDefault(); const id = e.target.id;
-  if (id === 'flog') submitLog(); else if (id === 'fsearch') { $('#sq').blur(); doSearch($('#sq').value); } else if (id === 'fedit') submitEdit(); else if (id === 'fepub') submitEpub();
+  if (id === 'flog') submitLog(); else if (id === 'fses') submitSes(); else if (id === 'fcov') loadCovers($('#cq').value); else if (id === 'fsearch') { $('#sq').blur(); doSearch($('#sq').value); } else if (id === 'fedit') submitEdit(); else if (id === 'fepub') submitEpub();
   else if (id === 'fquote') { const b = book(e.target.dataset.id), t = $('#qt').value.trim(); if (t) { b.quotes = [...(b.quotes || []), { t, p: $('#qp').value.trim(), ts: Date.now() }]; save('books', b).then(() => { sheet.close(); route(); }); } }
 });
-document.addEventListener('input', e => { const t = e.target; if (t.id.startsWith('sh-') && t.type === 'range') shIn(t); else if (t.id === 'fq') { F.q = t.value; drawGrid(); } else if (t.id === 'lr') $('#lv').value = t.value; else if (t.id === 'lv' && $('#lr')) $('#lr').value = num(t.value); });
+document.addEventListener('input', e => { const t = e.target; if (t.id.startsWith('sh-') && t.type === 'range') shIn(t); else if (t.id.startsWith('ss-')) sesPreview(); else if (t.id === 'fq') { F.q = t.value; drawGrid(); } else if (t.id === 'lr') $('#lv').value = t.value; else if (t.id === 'lv' && $('#lr')) $('#lr').value = num(t.value); });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.id.startsWith('sh-') && t.type !== 'range') return shIn(t);
   if (t.id === 'ffmt') { F.fmt = t.value; drawGrid(); } else if (t.id === 'fsort') { F.sort = t.value; drawGrid(); } else if (t.id === 'syear') { year = t.value; vStats(); }
+  else if (t.id.startsWith('ss-')) sesPreview();
   else if (t.id === 'lb') { const b = book(t.value); L.id = b.id; L.mode = b.logMode || MODES[b.format][0][0]; drawLog(); }
   else if (t.id === 'bst') { const b = book(t.dataset.id); setStatus(b, t.value); await save('books', b); route(); if (t.value === 'terminado' && !b.rating) finishSheet(b); }
   else if (t.id === 'brev') { const b = book(t.dataset.id); b.review = t.value.trim(); await save('books', b); toast('Reseña guardada.'); }
