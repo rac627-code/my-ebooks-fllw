@@ -6,7 +6,7 @@ import * as FO from './folder.js';
 import { vShelf, actions as shA, input as shIn } from './shelf.js';
 import { openReader, loadPdf, renderPdf } from './reader.js';
 
-const VER = 6; // igual que el número en sw.js
+const VER = 7; // igual que el número en sw.js
 const DEMO = !!window.LECTURA_CDN;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -25,7 +25,7 @@ const plur = (n, a, b) => `${nf(n)} ${n === 1 ? a : b}`;
 
 /* ---------- Cálculos ---------- */
 const pagina = b => Math.round((b.pct || 0) / 100 * (b.pages || 0));
-const estado = b => b.format === 'audio' ? (b.minutes ? `${hm(b.pct / 100 * b.minutes)} de ${hm(b.minutes)}` : `${nf(b.pct)} %`) : (b.pages ? `Página ${pagina(b)} de ${b.pages}` : `${nf(b.pct)} %`);
+const estado = b => total(b) ? posTxt(b, b.pct) : '';
 function porDia() { const m = {}; for (const s of sessions()) { const d = m[s.date] ||= { p: 0, m: 0, n: 0 }; d.p += s.pages || 0; d.m += s.minutes || 0; d.n++; } return m; }
 // La meta del día se cumple por páginas o por minutos, lo que ocurra primero: así cuentan igual papel y audio.
 const ratio = d => d ? Math.max((d.p || 0) / (S.set.goalPages || 1), (d.m || 0) / (S.set.goalMin || 1)) : 0;
@@ -85,7 +85,7 @@ function vHoy() {
     : `<h1>¿Qué estás leyendo?</h1><p class="who">Agrega el libro que tienes a medias, en papel, ebook o audio, y anota tu avance de hoy.</p><div class="btns"><button class="btn pink" data-a="add">Agregar un libro</button></div>`}</section>${sample}
     <section><div class="goal"><div class="row2"><span class="big">${t.p || !t.m ? plur(t.p, 'página', 'páginas') : ''}${t.p && t.m ? ' y ' : ''}${t.m ? hm(t.m) : ''}</span><span class="mute">Meta: ${S.set.goalPages} páginas o ${S.set.goalMin} min</span></div>${bar(ratio(t) * 100)}</div>
     <div class="week">${[0, 1, 2, 3, 4, 5, 6].map(i => { const d = addD(mon, i), x = D[d]; return `<div class="${d === ymd() ? 'hoy' : ''}" title="${x ? `${nf(x.p)} páginas, ${hm(x.m)}` : 'Sin lectura'}"><b class="${ok(x) ? 'ok' : ''}"><i style="height:${Math.min(100, ratio(x) * 100)}%"></i></b>${'LMXJVSD'[i]}</div>`; }).join('')}</div></section>
-    ${l.length > 1 ? `<h2>También estás leyendo</h2>${l.slice(1).map(b => `<div class="item"><a href="#libro-${b.id}">${cover(b)}</a><a href="#libro-${b.id}" style="color:inherit;text-decoration:none"><h3>${esc(b.title)}</h3><p>${estado(b)}</p>${bar(b.pct)}</a><button class="ic" data-a="log" data-id="${b.id}" aria-label="Registrar avance de ${esc(b.title)}">${ico('plus')}</button></div>`).join('')}` : ''}
+    ${l.length > 1 ? `<h2>También estás leyendo</h2>${l.slice(1).map(b => `<div class="item"><a href="#libro-${b.id}">${cover(b)}</a><a href="#libro-${b.id}" style="color:inherit;text-decoration:none"><h3>${esc(b.title)}</h3><p>${nf(b.pct)} %${total(b) ? ' · ' + estado(b) : ''}</p>${bar(b.pct)}</a><button class="ic" data-a="log" data-id="${b.id}" aria-label="Registrar avance de ${esc(b.title)}">${ico('plus')}</button></div>`).join('')}` : ''}
     <h2>Meta de ${year}</h2><div class="goal" style="margin:0"><div class="row2"><span class="big">${done} de ${plur(S.set.goalYear, 'libro', 'libros')}</span><span class="mute">${done ? paceYear(done) : ''}</span></div>${bar(done / S.set.goalYear * 100)}</div>`;
   tickClock();
 }
@@ -125,8 +125,9 @@ function vLibro(id) {
   <h2>Sesiones</h2>${sesList(ss)}<button class="link" data-a="ses" data-id="${id}">Agregar una sesión a mano</button>
   <div class="btns" style="margin-top:32px"><button class="btn bad" data-a="rmbook" data-id="${id}">Eliminar libro</button></div>`;
 }
+const tramo = s => { const b = book(s.bookId); if (s.to == null || !b) return ''; const T = total(b), f = p => !T ? `${nf(p, 1)} %` : b.format === 'audio' ? hm(aUni(b, p)) : aUni(b, p), x = f(s.from), y = f(s.to); return x === y ? (T && b.format !== 'audio' ? `Página ${y}` : y) : T && b.format !== 'audio' ? `De la página ${x} a la ${y}` : `De ${x} a ${y}`; };
 function sesList(ss) {
-  const row = s => `<div class="ses"><div><b>${fecha(s.date)}</b><div class="mute small">${[s.pages ? plur(Math.round(s.pages), 'página', 'páginas') : '', s.minutes ? hm(s.minutes) : '', s.to != null ? `llegaste al ${nf(s.to)} %` : ''].filter(Boolean).join(' · ')}${s.note ? `<br>${esc(s.note)}` : ''}</div></div><div style="display:flex"><button class="link" data-a="sesed" data-id="${s.bookId}" data-s="${s.id}" aria-label="Editar sesión del ${fecha(s.date)}">Editar</button><button class="ic" data-a="rmses" data-id="${s.id}" aria-label="Borrar sesión del ${fecha(s.date)}">${ico('x')}</button></div></div>`;
+  const row = s => `<div class="ses"><div><b>${fecha(s.date)}</b><div class="mute small">${[tramo(s), s.pages ? plur(Math.round(s.pages), 'página', 'páginas') : '', s.minutes ? hm(s.minutes) : ''].filter(Boolean).join(' · ')}${s.note ? `<br>${esc(s.note)}` : ''}</div></div><div style="display:flex"><button class="link" data-a="sesed" data-id="${s.bookId}" data-s="${s.id}" aria-label="Editar sesión del ${fecha(s.date)}">Editar</button><button class="ic" data-a="rmses" data-id="${s.id}" aria-label="Borrar sesión del ${fecha(s.date)}">${ico('x')}</button></div></div>`;
   return ss.length ? ss.slice(0, 12).map(row).join('') + (ss.length > 12 ? `<details><summary class="more">Ver ${plur(ss.length - 12, 'sesión más', 'sesiones más')}</summary>${ss.slice(12).map(row).join('')}</details>` : '') : '<p class="mute">Aún no has registrado sesiones con este libro.</p>';
 }
 const idioma = c => { if (!c) return ''; try { const s = new Intl.DisplayNames('es', { type: 'language' }).of(c.replace('_', '-')); return s[0].toUpperCase() + s.slice(1); } catch { return c; } };
@@ -213,26 +214,6 @@ function route() {
 addEventListener('hashchange', () => { if (sheet.open) sheet.close(); route(); });
 
 /* ---------- Registrar avance ---------- */
-const MODES = { fisico: [['pag', 'Página actual'], ['pagd', 'Páginas leídas'], ['pct', 'Porcentaje']], audio: [['min', 'Minutos escuchados'], ['pos', 'Posición'], ['pct', 'Porcentaje']] }; MODES.ebook = [MODES.fisico[2], MODES.fisico[0], MODES.fisico[1]];
-let L = {};
-function logSheet(id, minutes) {
-  const l = books().filter(b => b.status !== 'terminado' || b.id === id).sort((a, b) => (b.status === 'leyendo') - (a.status === 'leyendo')), b = book(id) || l[0]; if (!b) return addSheet();
-  L = { id: b.id, mode: b.logMode && MODES[b.format].some(m => m[0] === b.logMode) ? b.logMode : MODES[b.format][0][0], date: ymd(), minutes: minutes || '', note: '' };
-  openSheet('Registrar avance', `<form id="flog"><label for="lb">Libro</label><select id="lb">${l.map(x => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select><div id="lx"></div></form>`); drawLog();
-}
-function drawLog() {
-  const b = book(L.id), a = b.format === 'audio', m = L.mode, f = (id, t, v = '', ex = '') => `<label for="${id}">${t}</label><input id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(v)}" ${ex}>`;
-  let h = `<p class="mute" style="margin:10px 0">Vas en: ${estado(b)}</p>${seg('mode', MODES[b.format], m, 'mode')}`;
-  if (m === 'pag') h += f('lv', 'Página en la que vas', '', `placeholder="${pagina(b) || ''}"`);
-  if (m === 'pagd') h += f('lv', 'Páginas leídas en esta sesión');
-  if (m === 'pct') h += f('lv', 'Porcentaje del libro', '', `placeholder="${nf(b.pct)}"`) + `<input type="range" id="lr" min="0" max="100" value="${Math.round(b.pct || 0)}" aria-label="Porcentaje del libro">`;
-  if (m === 'min') h += f('lv', 'Minutos escuchados', L.minutes);
-  if (m === 'pos') h += `<div class="two"><div>${f('lh', 'Horas')}</div><div>${f('lm', 'Minutos')}</div></div>`;
-  if (!a && !b.pages && m !== 'pct') h += f('lt', 'Páginas totales del libro', '', 'placeholder="Para calcular el porcentaje"');
-  if (a && !b.minutes && m !== 'pct') h += `<div class="two"><div>${f('lth', 'Duración total: horas')}</div><div>${f('ltm', 'Minutos')}</div></div>`;
-  h += '<div class="two">' + (m === 'min' ? '' : `<div>${f('lmin', a ? 'Minutos dedicados' : 'Minutos leídos', L.minutes, 'placeholder="Opcional"')}</div>`) + `<div><label for="ld">Fecha</label><input id="ld" type="date" max="${ymd()}" value="${L.date}"></div></div><label for="ln">Nota</label><input id="ln" value="${esc(L.note)}" placeholder="Opcional"><p class="err" id="lerr" role="alert"></p><div class="foot"><button class="btn pri">Guardar avance</button></div>`;
-  $('#lx').innerHTML = h;
-}
 async function applyLog(b, { to, pages, minutes, date, note, loc }) {
   const from = b.pct || 0, prev = structuredClone(b), last = sessions().filter(s => s.bookId === b.id).reduce((a, s) => s.date > a ? s.date : a, '');
   to = Math.min(100, Math.max(0, to));
@@ -246,21 +227,6 @@ async function applyLog(b, { to, pages, minutes, date, note, loc }) {
   await save('books', b); persist();
   return { fin, undo: async () => { await save('sessions', { id: s.id, deleted: true }); await save('books', prev); route(); } };
 }
-async function submitLog() {
-  const b = book(L.id), g = i => num($('#' + i)?.value), m = L.mode, err = t => { $('#lerr').textContent = t; }, date = $('#ld').value;
-  if (!date || date > ymd()) return err('Elige una fecha de hoy o anterior.');
-  if (g('lt')) { b.pages = Math.round(g('lt')); b.pagesEst = false; } if (g('lth') || g('ltm')) b.minutes = g('lth') * 60 + g('ltm');
-  const raw = $('#lv')?.value.trim(), v = num(raw), from = b.pct || 0; let to = from, pages = 0, min = g('lmin');
-  if (m !== 'pos' && (raw === '' || !/^\d+([.,]\d+)?$/.test(raw))) return err('Escribe un número.');
-  if (m === 'pag') { if (!b.pages) return err('Indica cuántas páginas tiene el libro.'); if (v > b.pages) return err(`El libro tiene ${b.pages} páginas.`); to = v / b.pages * 100; pages = v - pagina(b); }
-  if (m === 'pagd') { if (!v) return err('Escribe cuántas páginas leíste.'); pages = v; if (b.pages) { if (pagina(b) + v > b.pages) return err(`Solo quedan ${b.pages - pagina(b)} páginas.`); to = (pagina(b) + v) / b.pages * 100; } }
-  if (m === 'pct') { if (v > 100) return err('El porcentaje va de 0 a 100.'); to = v; if (b.format === 'audio') min ||= Math.max(0, (to - from) / 100 * (b.minutes || 0)); else pages = (to - from) / 100 * (b.pages || 0); }
-  if (m === 'min') { if (!v) return err('Escribe los minutos que escuchaste.'); min = v; if (b.minutes) to = Math.min(100, from + v / b.minutes * 100); }
-  if (m === 'pos') { const p = g('lh') * 60 + g('lm'); if (!b.minutes) return err('Indica la duración total.'); if (p > b.minutes) return err(`El audiolibro dura ${hm(b.minutes)}.`); to = p / b.minutes * 100; min ||= Math.max(0, p - from / 100 * b.minutes); }
-  b.logMode = m; const before = ok(porDia()[ymd()]), r = await applyLog(b, { to, pages, minutes: min, date, note: $('#ln').value.trim() });
-  sheet.close(); route();
-  if (r.fin) finishSheet(b); else toast(!before && ok(porDia()[ymd()]) ? `Meta de hoy cumplida. Racha: ${plur(rachas(porDia()).c, 'día', 'días')}.` : 'Avance guardado.', r.undo);
-}
 function finishSheet(b) { openSheet('Terminaste el libro', `<div class="in"><p><b>${esc(b.title)}</b></p><p class="mute">¿Cuántas estrellas le das?</p><div data-id="${b.id}">${starBtns(b.rating || 0, 'ratefin')}</div><label for="frev">Reseña</label><textarea id="frev" placeholder="Opcional">${esc(b.review)}</textarea><div class="foot"><button class="btn pri" data-a="finok" data-id="${b.id}">Listo</button></div></div>`); }
 
 /* ---------- Sesiones a mano y portadas ---------- */
@@ -270,44 +236,112 @@ let Q = null, SE = {}, CB = null; // Q: recorrido libro por libro { f, ids, i }
 const qHead = () => Q ? `<p class="mute small">Libro ${Q.i + 1} de ${Q.ids.length}</p>` : '', qSkip = () => Q ? '<button type="button" class="btn" data-a="qnext">Omitir</button>' : '';
 function qStart(f, l) { if (!l.length) return; Q = { f, ids: l.map(b => b.id), i: 0 }; f(Q.ids[0]); onSheetClose = () => { Q = null; route(); }; }
 function qNext() { if (!Q) { sheet.close(); return; } while (++Q.i < Q.ids.length && !book(Q.ids[Q.i])); if (Q.i >= Q.ids.length) { sheet.close(); toast('Llegaste al último libro.'); } else Q.f(Q.ids[Q.i]); }
-const fld = (id, t, v = '', ex = 'inputmode="numeric" placeholder="Opcional"', ty = 'text') => `<div><label for="ss-${id}">${t}</label><input id="ss-${id}" type="${ty}" autocomplete="off" value="${esc(v)}" ${ex}></div>`;
-function sesSheet(id, sid) {
-  const b = book(id), s = sid && sessions().find(x => x.id === sid); if (!b || (sid && !s)) return; SE = { id, sid, mode: 'uno' };
-  openSheet(s ? 'Editar sesión' : 'Agregar sesión', `<form id="fses">${qHead()}<h3>${esc(b.title)}</h3><p class="mute" style="margin:4px 0 12px">${esc(b.author)}${b.finished ? `<br>Terminado el ${fecha(b.finished)}` : ''}</p>${s ? '' : seg('smode', [['uno', 'Un día'], ['varios', 'Varios días']], 'uno', 'smode')}<div id="sx"></div><p class="mute small" id="ssum" role="status" style="margin-top:12px"></p><p class="err" id="serr" role="alert"></p><div class="foot btns"><button class="btn pri">Guardar</button>${qSkip()}</div></form>`); drawSes(s);
+/* Toda sesión va de una posición a otra. La posición se guarda en % y se muestra en páginas o minutos según el total del libro. */
+const orden = (a, b) => a.date.localeCompare(b.date) || (a.ts || 0) - (b.ts || 0);
+const serie = id => sessions().filter(s => s.bookId === id && s.to != null).sort(orden);
+const total = b => b.format === 'audio' ? b.minutes || 0 : b.pages || 0;
+const aUni = (b, p) => Math.round((p || 0) / 100 * total(b)); // % -> página o minuto
+const posTxt = (b, p) => !total(b) ? `${nf(p, 1)} %` : b.format === 'audio' ? `${hm(aUni(b, p))} de ${hm(total(b))}` : `Página ${aUni(b, p)} de ${total(b)}`;
+// Dónde iba el libro en una fecha: la última sesión hasta ese día, sin importar cuánto tiempo haya pasado.
+function posEn(b, date, sid) {
+  const l = serie(b.id).filter(s => s.id !== sid), me = sid && sessions().find(s => s.id === sid), prev = l.filter(s => me ? orden(s, me) < 0 : s.date <= date).pop();
+  if (!sid && b.status !== 'terminado' && !l.some(s => s.date > date)) return b.pct || 0;
+  return prev ? prev.to : 0;
 }
-function drawSes(s) {
-  const b = book(SE.id), a = b.format === 'audio', d = `max="${ymd()}" required`, reg = sessions().filter(x => x.bookId === b.id).reduce((n, x) => n + (x.pages || 0), 0);
-  $('#sx').innerHTML = SE.mode === 'uno' ? `<div class="two">${fld('d', 'Fecha', s?.date || b.finished || ymd(), d, 'date')}${a ? '' : fld('p', 'Páginas leídas', s ? s.pages || '' : '')}${fld('m', a ? 'Minutos escuchados' : 'Minutos', s ? s.minutes || '' : '')}${s || !['leyendo', 'pendiente', 'pausado'].includes(b.status) ? '' : fld('t', 'Llegaste al (%)')}</div><label for="ss-n">Nota</label><input id="ss-n" value="${esc(s?.note || '')}" placeholder="Opcional">`
-    : `<div class="two">${fld('a', 'Desde', b.started || '', d, 'date')}${fld('z', 'Hasta', b.finished || '', d, 'date')}${a ? '' : fld('p', 'Páginas en total', b.status === 'terminado' ? Math.max(0, Math.round((b.pages || 0) - reg)) || '' : '')}${fld('m', a ? 'Minutos en total' : 'Horas en total', a ? Math.round(b.minutes || 0) || '' : '', 'inputmode="decimal" placeholder="Opcional"')}</div><label for="ss-w">Días en que leías</label><select id="ss-w"><option value="t">Todos los días</option><option value="s">De lunes a viernes</option><option value="f">Fines de semana</option></select>`;
+// Si cambia el total, se conserva la página o el minuto, no el porcentaje.
+async function setTotal(b, n) {
+  const k = b.format === 'audio' ? 'minutes' : 'pages', old = b[k] || 0; if (!n || n === old) return; b[k] = n; if (k === 'pages') b.pagesEst = false;
+  if (!old || b.status === 'terminado') return; const f = p => p == null ? p : Math.min(100, p * old / n);
+  b.pct = f(b.pct || 0); for (const s of sessions().filter(s => s.bookId === b.id)) { s.from = f(s.from); s.to = f(s.to); await save('sessions', s); }
+}
+const UNI = { fisico: [['uni', 'Página'], ['pct', '%'], ['mas', '+ Páginas']], ebook: [['pct', '%'], ['uni', 'Página'], ['mas', '+ Páginas']], audio: [['uni', 'Minuto'], ['pct', '%'], ['mas', '+ Minutos']] };
+const fld = (id, t, v = '', ex = 'inputmode="decimal"', ty = 'text') => `<div><label for="ss-${id}">${t}</label><input id="ss-${id}" type="${ty}" autocomplete="off" value="${esc(v)}" ${ex}></div>`;
+const logSheet = (id, minutes) => { const b = book(id) || leyendo()[0] || books().find(b => b.status !== 'terminado'); b ? sesSheet(b.id, '', { log: true, minutes }) : addSheet(); };
+function sesSheet(id, sid, o = {}) {
+  const b = book(id), s = sid && sessions().find(x => x.id === sid); if (!b || (sid && !s)) return;
+  const ul = serie(id).pop(), u = UNI[b.format], def = b.logMode && u.some(m => m[0] === b.logMode) ? b.logMode : u[0][0];
+  SE = { id, sid, dias: 'uno', uni: b.format === 'audio' && o.minutes ? 'mas' : def, log: o.log, v: { d: s?.date || (b.status === 'terminado' && b.finished) || ymd(), a: ul && ul.to < 99.95 && ul.date < ymd() ? addD(ul.date, 1) : b.started || '', z: b.finished || ymd(), n: s?.note || '', w: 't', m: b.format === 'audio' ? '' : s ? s.minutes || '' : o.minutes || '' } };
+  if (s) { SE.from = s.from ?? posEn(b, s.date, sid); SE.to = s.to ?? (total(b) ? Math.min(100, SE.from + (b.format === 'audio' ? s.minutes || 0 : s.pages || 0) / total(b) * 100) : SE.from); SE.o = { from: SE.from, to: SE.to }; }
+  else if (b.format === 'audio' && o.minutes && total(b)) SE.to = Math.min(100, posEn(b, ymd()) + o.minutes / total(b) * 100);
+  const l = o.log ? books().filter(x => x.status !== 'terminado' || x.id === id).sort((a, b) => (b.status === 'leyendo') - (a.status === 'leyendo') || a.title.localeCompare(b.title, 'es')) : [];
+  openSheet(s ? 'Editar sesión' : o.log ? 'Registrar avance' : 'Agregar sesión', `<form id="fses">${qHead()}${l.length > 1 ? `<label for="lb" class="vh">Libro</label><select id="lb">${l.map(x => `<option value="${x.id}" ${x.id === id ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>` : `<h3>${esc(b.title)}</h3><p class="mute">${esc(b.author)}${b.finished ? `<br>Terminado el ${fecha(b.finished)}` : ''}</p>`}<div id="sx"></div><p class="err" id="serr" role="alert"></p><div class="foot btns"><button class="btn pri">${o.log ? 'Guardar avance' : 'Guardar'}</button>${qSkip()}</div></form>`);
+  drawSes();
+  // Un ebook sin páginas en sus datos las toma del propio archivo.
+  if (b.format !== 'audio' && !b.pages && b.hasFile && b.fileType === 'epub') get('files', b.id).then(openEpub).then(e => e.drm ? 0 : estimatePages(e)).then(async n => { if (!n || b.pages) return; b.pages = n; b.pagesEst = true; await save('books', b); if (SE.id === b.id && $('#sx')) { keep(); drawSes(); } }).catch(() => {});
+}
+const keep = () => { for (const k in SE.v) { const e = $('#ss-' + k); if (e) SE.v[k] = e.value; } };
+const inicio = b => SE.from ?? posEn(b, SE.dias === 'uno' ? SE.v.d || ymd() : SE.v.a ? addD(SE.v.a, -1) : '0000-01-01');
+function posIn(k, t, p, b) { // campo de posición en la unidad elegida
+  if (SE.uni === 'pct') return fld(k, `${t} (%)`, p == null ? '' : String(Math.round(p * 10) / 10).replace('.', ','));
+  if (b.format !== 'audio') return fld(k, `${t} página`, p == null || !total(b) ? '' : aUni(b, p), 'inputmode="numeric"');
+  const m = p == null || !total(b) ? null : aUni(b, p);
+  return `<fieldset><legend>${t}</legend><div class="hm"><input id="ss-${k}h" inputmode="numeric" autocomplete="off" aria-label="${t}: horas" value="${m == null ? '' : Math.floor(m / 60)}"><span>h</span><input id="ss-${k}" inputmode="numeric" autocomplete="off" aria-label="${t}: minutos" value="${m == null ? '' : m % 60}"><span>min</span></div></fieldset>`;
+}
+function drawSes() {
+  const b = book(SE.id), a = b.format === 'audio', v = SE.v, d = `max="${ymd()}"`, uno = SE.dias === 'uno', f0 = inicio(b), T = total(b), to = SE.to ?? (!uno && b.status === 'terminado' ? 100 : null);
+  const est = !a && b.pagesEst && !SE.sid, needT = !T || est;
+  $('#sx').innerHTML = `${SE.sid ? '' : seg('smode', [['uno', 'Un día'], ['varios', 'Varios días']], SE.dias, 'smode')}
+  ${SE.sid ? '' : `<div class="left"><span>${uno ? 'Te quedaste en' : 'Antes de esas fechas ibas en'}</span><b>${posTxt(b, f0)}</b>${T ? `<span>${nf(f0, 1)} %</span>` : ''}</div>`}
+  ${seg('suni', UNI[b.format], SE.uni, 'suni')}
+  <div class="two">${posIn('f', 'Desde', f0, b).replace('Desde página', 'Desde la página')}${SE.uni === 'mas' ? fld('t', a ? 'Minutos escuchados' : 'Páginas leídas', to == null || !T ? '' : aUni(b, to) - aUni(b, f0) || '', 'inputmode="numeric"') : posIn('t', 'Hasta', to, b).replace('Hasta página', 'Hasta la página')}</div>
+  ${SE.uni === 'mas' && a && !uno ? '' : ''}${needT ? (a ? `<fieldset><legend>Duración total del audiolibro</legend><div class="hm"><input id="ss-th" inputmode="numeric" autocomplete="off" aria-label="Duración: horas"><span>h</span><input id="ss-tm" inputmode="numeric" autocomplete="off" aria-label="Duración: minutos"><span>min</span></div></fieldset>` : `<div>${fld('tp', est ? 'Páginas totales (estimadas del archivo)' : 'Páginas totales del libro', T || '', `inputmode="numeric" placeholder="${SE.uni === 'pct' ? 'Para convertir el % a páginas' : 'Hace falta para saber dónde vas'}"`)}</div>`) : ''}
+  <p class="res" id="ssum" role="status"></p>
+  <div class="two">${uno ? fld('d', 'Fecha', v.d, d, 'date') : fld('a', 'Desde el día', v.a, d, 'date') + fld('z', 'Hasta el día', v.z, d, 'date')}${a ? '' : fld('m', uno ? 'Tiempo (minutos)' : 'Tiempo total (horas)', v.m, 'inputmode="decimal" placeholder="Opcional"')}${uno ? '' : `<div><label for="ss-w">Días en que leías</label><select id="ss-w">${[['t', 'Todos los días'], ['s', 'Lunes a viernes'], ['f', 'Fines de semana']].map(([k, t]) => `<option value="${k}" ${v.w === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`}</div>
+  <label for="ss-n">Nota</label><input id="ss-n" value="${esc(v.n)}" placeholder="Opcional" autocomplete="off">`;
   sesPreview();
 }
-const nn = i => { const v = $('#ss-' + i)?.value.trim() || ''; return !v ? 0 : /^\d+([.,]\d+)?$/.test(v) ? num(v) : NaN; };
-function sesPlan() { // devuelve { err } o { l: sesiones }
-  const g = i => $('#ss-' + i)?.value || '', b = book(SE.id), a = b.format === 'audio', p = nn('p'), m = nn('m') * (SE.mode === 'varios' && !a ? 60 : 1);
-  if (isNaN(p) || isNaN(m) || isNaN(nn('t'))) return { err: 'Usa solo números.' };
-  if (SE.mode === 'uno') { const d = g('d'); if (!d || d > ymd()) return { err: 'Elige una fecha de hoy o anterior.' }; if (nn('t') > 100) return { err: 'El porcentaje va de 0 a 100.' }; if (m > 1440) return { err: 'Un día tiene 1440 minutos.' }; if (!p && !m) return { err: a ? 'Escribe los minutos.' : 'Escribe las páginas o los minutos.' }; return { l: [{ date: d, pages: p, minutes: m }] }; }
-  const x = g('a'), z = g('z'), w = g('w'); if (!x || !z) return { err: 'Elige la fecha de inicio y la de fin.' }; if (x > z) return { err: 'La fecha de inicio va antes que la de fin.' }; if (z > ymd()) return { err: 'La fecha de fin no puede ser futura.' }; if (!p && !m) return { err: a ? 'Escribe los minutos en total.' : 'Escribe las páginas o las horas en total.' };
-  const ds = []; for (let d = x; d <= z; d = addD(d, 1)) { const k = dt(d).getDay(), fin = k === 0 || k === 6; if (w === 't' || (w === 'f') === fin) ds.push(d); if (ds.length > 400) return { err: 'El periodo es demasiado largo. Usa como máximo 400 días.' }; }
-  if (!ds.length) return { err: 'En esas fechas no hay ningún día de los que elegiste.' };
-  if (m / ds.length > 1440) return { err: 'Son más horas de las que caben en esos días.' };
-  const cut = (t, i) => Math.round(t * (i + 1) / ds.length) - Math.round(t * i / ds.length);
-  return { l: ds.map((date, i) => ({ date, pages: cut(p, i), minutes: cut(m, i) })).filter(s => s.pages || s.minutes) };
+const nn = i => { const v = $('#ss-' + i)?.value.trim() || ''; return !v ? 0 : /^\d+([.,]\d+)?$/.test(v) ? num(v) : NaN; }, vacio = i => !($('#ss-' + i)?.value.trim() || $(`#ss-${i}h`)?.value.trim());
+const tot2 = b => { const T = total(b); if (b.format === 'audio') return T || nn('th') * 60 + nn('tm'); return $('#ss-tp') ? Math.round(nn('tp')) || T : T; };
+function sesPos(b) { // lee Desde y Hasta y los pasa a %
+  const T = tot2(b), a = b.format === 'audio', U = a ? 'minutos' : 'páginas', rd = k => SE.uni === 'pct' ? nn(k) : T ? (a ? nn(k + 'h') * 60 + nn(k) : nn(k)) / T * 100 : 0;
+  if (SE.uni !== 'pct' && !T) return { err: a ? 'Indica cuánto dura el audiolibro.' : 'Indica cuántas páginas tiene el libro.' };
+  const f0 = inicio(b); let from = rd('f'), to = SE.uni === 'mas' ? from + (T ? nn('t') / T * 100 : 0) : vacio('t') ? null : rd('t'); if (SE.uni === 'mas' && vacio('t')) to = null;
+  if (isNaN(T) || isNaN(from) || (to != null && isNaN(to))) return { err: 'Usa solo números.' };
+  if (vacio('f') || Math.abs(from - f0) < (SE.uni === 'pct' ? .051 : 50.01 / T)) { const df = f0 - from; if (SE.uni === 'mas' && to != null) to += vacio('f') ? f0 : df; from = f0; } // evita perder decimales al redondear
+  if (from > 100.01 || (to || 0) > 100.05) return { err: SE.uni === 'pct' ? 'El porcentaje va de 0 a 100.' : a ? `El audiolibro dura ${hm(T)}.` : `El libro tiene ${T} páginas.` };
+  if (to != null && to < from - 1e-6) return { err: `Terminas antes de donde empiezas. Revisa «Desde» y «Hasta».` };
+  return { T, from, to: to == null ? null : Math.min(100, to), U };
 }
-function sesPreview() { const S0 = $('#ssum'); if (!S0) return; $('#serr').textContent = ''; const { l } = SE.mode === 'varios' ? sesPlan() : {}; if (!l) { S0.textContent = SE.mode === 'varios' ? 'Reparte la lectura por igual entre los días. Es una estimación y cuenta para tus rachas y estadísticas.' : ''; return; } const t = l.reduce((a, s) => [a[0] + s.pages, a[1] + s.minutes], [0, 0]); S0.textContent = `Se crearán ${plur(l.length, 'sesión', 'sesiones')}${t[0] ? `, de unas ${nf(t[0] / l.length)} páginas` : ''}${t[1] ? `${t[0] ? ' y' : ', de unos'} ${hm(t[1] / l.length)}` : ''} cada una. Es una estimación y cuenta para tus rachas y estadísticas.`; }
+const uds = (T, p) => Math.round(p / 100 * T);
+function sesPlan() { // devuelve { err } o { l: sesiones, P }
+  const b = book(SE.id), a = b.format === 'audio', P = sesPos(b); if (P.err) return P; const g = i => $('#ss-' + i)?.value || '', { T, from } = P, uno = SE.dias === 'uno', m = a ? 0 : nn('m') * (uno ? 1 : 60);
+  if (isNaN(m)) return { err: 'Usa solo números.' }; if (P.to == null && !m) return { err: 'Escribe hasta dónde llegaste.', P: null };
+  const to = P.to ?? from; if (to === from && !m) return { err: 'Es el mismo punto donde te quedaste.' };
+  const mk = (date, x, y, min) => ({ date, from: x, to: y, pages: a ? 0 : uds(T, y) - uds(T, x), minutes: a ? uds(T, y) - uds(T, x) : min });
+  if (uno) { const d = g('d'); if (!d || d > ymd()) return { err: 'Elige una fecha de hoy o anterior.' }; if (m > 1440) return { err: 'Un día tiene 1440 minutos.' }; return { l: [mk(d, from, to, m)], P: { ...P, to } }; }
+  const x = g('a'), z = g('z'), w = g('w'); if (!x || !z) return { err: 'Elige el primer y el último día.', P: { ...P, to } }; if (x > z) return { err: 'El primer día va antes que el último.' }; if (z > ymd()) return { err: 'El último día no puede ser futuro.' };
+  const ds = []; for (let d = x; d <= z; d = addD(d, 1)) { const k = dt(d).getDay(), fin = k === 0 || k === 6; if (w === 't' || (w === 'f') === fin) ds.push(d); if (ds.length > 400) return { err: 'El periodo es demasiado largo. Usa como máximo 400 días.' }; }
+  if (!ds.length) return { err: 'En esas fechas no hay ningún día de los que elegiste.' }; if (m / ds.length > 1440 || (a && uds(T, to - from) / ds.length > 1440)) return { err: 'Es más tiempo del que cabe en esos días.' };
+  const at = i => i === ds.length ? to : from + (to - from) * i / ds.length, ct = i => Math.round(m * i / ds.length);
+  return { l: ds.map((d, i) => mk(d, at(i), at(i + 1), ct(i + 1) - ct(i))), P: { ...P, to } };
+}
+function sesPreview() {
+  const R = $('#ssum'); if (!R) return; $('#serr').textContent = ''; const b = book(SE.id), a = b.format === 'audio', r = sesPlan(), P = r.P;
+  if (!P) { R.textContent = !r.err || (vacio('t') && total(b)) ? '' : vacio('t') ? '' : r.err; R.hidden = !R.textContent; return; }
+  const n = uds(P.T, P.to) - uds(P.T, P.from), q = P.to - P.from, adv = P.T ? `${a ? hm(n) : plur(n, 'página', 'páginas')} (${nf(q, 1)} %)` : `${nf(q, 1)} %`;
+  R.hidden = false; R.textContent = !r.l ? `Avance: ${adv}.` : r.l.length > 1 || SE.dias === 'varios' ? `${plur(r.l.length, 'sesión', 'sesiones')} para repartir ${adv}. Es una estimación y cuenta para tus rachas y estadísticas.` : q ? `Avanzas ${adv}. Quedas en ${P.T ? (a ? `${hm(uds(P.T, P.to))} de ${hm(P.T)}` : `la página ${uds(P.T, P.to)} de ${P.T}`) + `, ${nf(P.to, 1)} %` : `${nf(P.to, 1)} %`}.` : 'Solo se guarda el tiempo; sigues en el mismo punto.';
+}
+// La posición del libro es siempre la de su última sesión.
+function alDia(b, si = 0) { if (b.status === 'terminado') return; b.pct = serie(b.id).pop()?.to ?? si; delete b.loc; }
 async function submitSes() {
-  const { l, err } = sesPlan(); if (err) { $('#serr').textContent = err; return; }
-  const b = book(SE.id), note = $('#ss-n')?.value.trim() || '';
-  if (SE.sid) { const s = sessions().find(x => x.id === SE.sid); Object.assign(s, l[0], { note }); await save('sessions', s); sheet.close(); route(); toast('Sesión actualizada.'); return; }
-  $('#fses .pri').disabled = true; const prev = structuredClone(b), to = SE.mode === 'uno' ? Math.min(100, nn('t')) : 0, g = l.length > 1 ? uid() : '', ids = [];
-  for (const [i, x] of l.entries()) { const s = { id: uid(), bookId: b.id, ...x, ts: dt(x.date).getTime() + i, from: to ? b.pct || 0 : null, to: to || null, note, man: true, ...(g && { g }) }; ids.push(s.id); await save('sessions', s); }
-  // Un libro terminado sigue terminado; solo se completan las fechas que faltaban.
-  if (b.status === 'pendiente') b.status = 'leyendo'; if (!b.started || l[0].date < b.started) b.started = l[0].date;
-  if (b.status === 'terminado' && !b.finished && SE.mode === 'varios') b.finished = $('#ss-z').value;
-  if (b.status !== 'terminado' && to > (b.pct || 0)) b.pct = to;
-  const fin = b.status !== 'terminado' && b.pct >= 99.95; if (fin) { b.status = 'terminado'; b.pct = 100; b.finished = l[0].date; }
+  const { l, err } = sesPlan(); if (err) { $('#serr').textContent = err; $('#serr').scrollIntoView({ block: 'nearest' }); return; }
+  const b = book(SE.id), a = b.format === 'audio', note = $('#ss-n').value.trim(), T = tot2(b); $('#fses .pri').disabled = true; b.logMode = SE.uni;
+  const prev = structuredClone(b), prevS = structuredClone(sessions().filter(s => s.bookId === b.id)), hoyOk = ok(porDia()[ymd()]);
+  if (T && T !== total(b)) await setTotal(b, T);
+  if (SE.sid) {
+    const s = sessions().find(x => x.id === SE.sid), same = Math.abs(l[0].from - SE.o.from) < 1e-9 && Math.abs(l[0].to - SE.o.to) < .051; // sin cambio de posición se respetan páginas y minutos originales
+    Object.assign(s, { date: l[0].date, note }, same ? (a ? {} : { minutes: l[0].minutes }) : l[0]); await save('sessions', s); alDia(b, b.pct); await save('books', b); sheet.close(); route(); toast('Sesión actualizada.'); return;
+  }
+  const last = !serie(b.id).some(s => s.date > l.at(-1).date), g = l.length > 1 ? uid() : '', ids = [];
+  for (const x of l) { const ts = Math.max(x.date === ymd() ? Date.now() : dt(x.date).getTime(), ...sessions().filter(s => s.bookId === b.id && s.date === x.date).map(s => (s.ts || 0) + 1)), s = { id: uid(), bookId: b.id, ...x, ts, note, man: true, ...(g && { g }) }; ids.push(s.id); await save('sessions', s); }
+  if (!b.started || l[0].date < b.started) b.started = l[0].date;
+  let fin = false;
+  if (b.status === 'terminado') { if (!b.finished && SE.dias === 'varios') b.finished = l.at(-1).date; } // terminado sigue terminado
+  else { if (last) { b.pct = l.at(-1).to; delete b.loc; b.status = 'leyendo'; fin = b.pct >= 99.95; } else if (b.status === 'pendiente') b.status = 'leyendo'; if (fin) { b.status = 'terminado'; b.pct = 100; b.finished = l.at(-1).date; } }
   await save('books', b); persist();
-  const undo = async () => { for (const i of ids) await remove('sessions', i); await save('books', prev); route(); };
-  if (Q) { qNext(); return; } sheet.close(); route(); if (fin) finishSheet(b); else toast(l.length > 1 ? `${l.length} sesiones guardadas.` : 'Sesión guardada.', undo);
+  const undo = async () => { for (const i of ids) await remove('sessions', i); for (const s of prevS) await save('sessions', s); await save('books', prev); route(); };
+  if (Q) { qNext(); return; } sheet.close(); route(); if (fin) { finishSheet(b); return; }
+  toast(l.length > 1 ? `${l.length} sesiones guardadas.` : !hoyOk && ok(porDia()[ymd()]) ? `Meta de hoy cumplida. Racha: ${plur(rachas(porDia()).c, 'día', 'días')}.` : last && b.status !== 'terminado' ? `Guardado. Vas en ${posTxt(b, b.pct).replace('Página', 'la página')}.` : 'Sesión guardada.', undo);
 }
 function covSheet(id) {
   const b = book(id); if (!b) return; CB = b;
@@ -330,7 +364,8 @@ document.addEventListener('load', e => { if (e.target.matches?.('[data-opt]') &&
 async function setCover(p) { const b = CB, prev = { thumb: b.thumb || '', coverUrl: b.coverUrl || '' }; Object.assign(b, p); await save('books', b); if (Q) { qNext(); return; } sheet.close(); route(); toast('Portada guardada.', async () => { Object.assign(b, prev); await save('books', b); route(); }); }
 const queueA = {
   ses: t => sesSheet(t.id), sesed: t => sesSheet(t.id, t.s), cov: t => covSheet(t.id), qnext: qNext, qses: () => qStart(sesSheet, sinSesiones()), qcov: () => qStart(covSheet, sinPortada()),
-  smode: (t, e) => { SE.mode = t.v; $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); drawSes(); },
+  smode: t => { keep(); SE.dias = t.v; SE.from = SE.to = undefined; drawSes(); $(`#sheet [data-v=${t.v}]`)?.focus(); },
+  suni: t => { keep(); const p = sesPos(book(SE.id)); if (!p.err) { SE.from = Math.abs(p.from - inicio(book(SE.id))) < 1e-9 ? SE.from : p.from; SE.to = p.to ?? undefined; } SE.uni = t.v; drawSes(); $(`#sheet [data-v=${t.v}]`)?.focus(); },
   covpick: t => setCover({ coverUrl: t.u, thumb: '' }), covfile: () => pickFile('image/*', async f => { try { await setCover({ thumb: await thumb(f) }); } catch { toast('No se pudo leer esa imagen.'); } })
 };
 
@@ -371,11 +406,11 @@ function editSheet(b, o = {}) {
 const readForm = () => { const o = {}; for (const k of ['title', 'author', 'published', 'isbn', 'language', 'series', 'seriesIndex', 'publisher', 'synopsis']) o[k] = $('#e-' + k)?.value.trim() || ''; o.subjects = $('#e-subjects').value.split(',').map(s => s.trim()).filter(Boolean); return o; };
 async function submitEdit() {
   if (FO.name() && (ED.blob || ED.b.hasFile)) await FO.request();
-  const b = ED.b, pg = pagina(b), oldP = b.pages, oldM = b.minutes; Object.assign(b, readForm());
+  const b = ED.b, oldP = b.pages, oldM = b.minutes; Object.assign(b, readForm());
   if (!b.title) { $('#eerr').textContent = 'Escribe el título.'; return; }
   b.format = segV('format'); b.pages = Math.round(num($('#e-pages').value)); b.minutes = num($('#e-dh').value) * 60 + num($('#e-dm').value); b.narrator = $('#e-narrator').value.trim();
-  if (b.pages !== oldP) { b.pagesEst = false; if (b.status !== 'terminado' && b.format !== 'audio' && b.pages && oldP) b.pct = Math.min(100, pg / b.pages * 100); }
-  if (b.format === 'audio' && b.minutes && oldM && b.minutes !== oldM && b.status !== 'terminado') b.pct = Math.min(100, b.pct * oldM / b.minutes);
+  if (b.pages !== oldP) { const n = b.pages; b.pages = oldP; if (n && b.format !== 'audio') await setTotal(b, n); else b.pages = n; b.pagesEst = false; }
+  if (b.format === 'audio' && b.minutes !== oldM) { const n = b.minutes; b.minutes = oldM; if (n) await setTotal(b, n); else b.minutes = n; }
   if (ED.isNew) { setStatus(b, segV('status')); } else { b.started = $('#e-started').value; b.finished = $('#e-finished').value; }
   if (ED.blob) { b.hasFile = true; b.fileType = ED.type; try { await put('files', b.id, ED.blob); } catch { $('#eerr').textContent = 'No hay espacio en el dispositivo para guardar el archivo.'; return; } }
   await save('books', b); persist(); const isNew = ED.isNew; sheet.close(); if (isNew) { location.hash = 'libro-' + b.id; toast('Libro agregado.'); } route();
@@ -451,7 +486,6 @@ async function startReader(id) {
 const A = {
   ...shA, ...queueA,
   close: () => sheet.close(), add: addSheet, scan, log: t => logSheet(t.id), more: (_, e) => { $('.syn').classList.remove('cut'); e.remove(); },
-  mode: (t, e) => { L.minutes = $('#lmin')?.value || L.minutes; L.note = $('#ln').value; L.date = $('#ld').value || L.date; L.mode = t.v; drawLog(); $(`[data-v=${t.v}]`, sheet)?.focus(); },
   seg: (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); if (e.parentElement.dataset.name === 'format') $('#eaud').hidden = t.v !== 'audio'; },
   timer: async t => { if (S.set.timer) { const { id, start } = S.set.timer, m = Math.max(1, Math.round((Date.now() - start) / 60000)); await setSet({ timer: null }); route(); logSheet(id, m); } else { await setSet({ timer: { id: t.id, start: Date.now() } }); route(); toast('Cronómetro en marcha. Puedes cerrar la app.'); } },
   fst: t => { F.st = t.v; vBib(); }, manual: () => editSheet(blank(), { isNew: true }), pickfile: () => pickFile('.epub,.pdf,application/epub+zip,application/pdf', f => importFile(f)),
@@ -466,7 +500,8 @@ const A = {
   rmbook: async t => { if (await ask(`Se eliminará el libro con sus sesiones, citas y archivo${FO.pathOf(book(t.id)) ? ', también de tu carpeta' : ''}. No se puede deshacer.`, 'Eliminar libro', true)) { if (FO.pathOf(book(t.id))) await FO.request(); await FO.drop(t.id); await remove('books', t.id); location.hash = 'estanteria'; toast('Libro eliminado.'); } },
   rmses: async t => { const s = sessions().find(s => s.id === t.id); if (!s) return;
     const gr = s.g ? sessions().filter(x => x.g === s.g) : [], v = gr.length > 1 ? await ask(`Esta sesión es parte de un periodo de ${gr.length} sesiones.`, 'Borrar todo el periodo', true, 'Solo esta') : await ask('¿Borrar esta sesión?', 'Borrar sesión', true); if (!v) return;
-    if (s.man) { for (const x of v === true && gr.length ? gr : [s]) await remove('sessions', x.id); const y = scrollY; route(); scrollTo(0, y); return; } const b = book(s.bookId), last = sessions().filter(x => x.bookId === s.bookId && !x.man).sort((a, b) => b.ts - a.ts)[0]; await remove('sessions', s.id); if (b && last.id === s.id) { b.pct = s.from; if (b.status === 'terminado') { b.status = 'leyendo'; b.finished = ''; } await save('books', b); } route(); },
+    const b = book(s.bookId), first = v === true && gr.length ? gr.sort(orden)[0] : s; for (const x of v === true && gr.length ? gr : [s]) await remove('sessions', x.id);
+    if (b) { const era = b.status === 'terminado' && !s.man; if (era) { b.status = 'leyendo'; b.finished = ''; } alDia(b, first.from ?? b.pct ?? 0); await save('books', b); } const y = scrollY; route(); scrollTo(0, y); },
   rate: async t => { const b = book(location.hash.slice(7)), n = +t.n; b.rating = b.rating === n ? 0 : n; await save('books', b); const y = scrollY; route(); scrollTo(0, y); },
   ratefin: async (t, e) => { const p = e.parentElement.parentElement, b = book(p.dataset.id); b.rating = +t.n; await save('books', b); p.innerHTML = starBtns(b.rating, 'ratefin'); },
   finok: async t => { const b = book(t.id); b.review = $('#frev').value.trim(); await save('books', b); sheet.close(); route(); },
@@ -524,15 +559,16 @@ const A = {
 document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t && A[t.dataset.a]) A[t.dataset.a](t.dataset, t); });
 document.addEventListener('submit', e => {
   e.preventDefault(); const id = e.target.id;
-  if (id === 'flog') submitLog(); else if (id === 'fses') submitSes(); else if (id === 'fcov') loadCovers($('#cq').value); else if (id === 'fsearch') { $('#sq').blur(); doSearch($('#sq').value); } else if (id === 'fedit') submitEdit(); else if (id === 'fepub') submitEpub();
+  if (id === 'fses') submitSes(); else if (id === 'fcov') loadCovers($('#cq').value); else if (id === 'fsearch') { $('#sq').blur(); doSearch($('#sq').value); } else if (id === 'fedit') submitEdit(); else if (id === 'fepub') submitEpub();
   else if (id === 'fquote') { const b = book(e.target.dataset.id), t = $('#qt').value.trim(); if (t) { b.quotes = [...(b.quotes || []), { t, p: $('#qp').value.trim(), ts: Date.now() }]; save('books', b).then(() => { sheet.close(); route(); }); } }
 });
-document.addEventListener('input', e => { const t = e.target; if (t.id.startsWith('sh-') && t.type === 'range') shIn(t); else if (t.id.startsWith('ss-')) sesPreview(); else if (t.id === 'fq') { F.q = t.value; drawGrid(); } else if (t.id === 'lr') $('#lv').value = t.value; else if (t.id === 'lv' && $('#lr')) $('#lr').value = num(t.value); });
+document.addEventListener('input', e => { const t = e.target; if (t.id.startsWith('sh-') && t.type === 'range') shIn(t); else if (t.id.startsWith('ss-')) sesPreview(); else if (t.id === 'fq') { F.q = t.value; drawGrid(); }  });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.id.startsWith('sh-') && t.type !== 'range') return shIn(t);
   if (t.id === 'ffmt') { F.fmt = t.value; drawGrid(); } else if (t.id === 'fsort') { F.sort = t.value; drawGrid(); } else if (t.id === 'syear') { year = t.value; vStats(); }
+  else if (t.id === 'ss-d' || t.id === 'ss-a') { const b = book(SE.id), p = sesPos(b), ig = !p.err && Math.abs(p.from - inicio(b)) < 1e-9; if (p.err || !ig) { sesPreview(); return; } keep(); if (p.to != null) SE.to = p.to; if (!SE.sid) SE.from = undefined; drawSes(); }
   else if (t.id.startsWith('ss-')) sesPreview();
-  else if (t.id === 'lb') { const b = book(t.value); L.id = b.id; L.mode = b.logMode || MODES[b.format][0][0]; drawLog(); }
+  else if (t.id === 'lb') sesSheet(t.value, '', { log: true });
   else if (t.id === 'bst') { const b = book(t.dataset.id); setStatus(b, t.value); await save('books', b); route(); if (t.value === 'terminado' && !b.rating) finishSheet(b); }
   else if (t.id === 'brev') { const b = book(t.dataset.id); b.review = t.value.trim(); await save('books', b); toast('Reseña guardada.'); }
   else if (t.dataset.set) { const n = Math.max(1, Math.round(num(t.value))); t.value = n; await setSet({ [t.dataset.set]: n }); toast('Meta guardada.'); }
