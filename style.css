@@ -95,10 +95,10 @@ dialog::backdrop{background:#000000b3}dialog form,dialog .in{padding:0 20px calc
 @font-face{font-family:"Abril Cita";src:url(cita-abril.woff2) format("woff2");font-weight:400;font-display:block}
 @font-face{font-family:"Cormorant Cita";src:url(cita-cormorant.woff2) format("woff2");font-weight:300 700;font-display:block}
 /* Citas */
-.tcit{min-height:190px}
+#cqs{margin-top:6px}#fcita{padding:0}#fcita .btn{margin-top:12px;width:100%}#cmodo{margin-top:10px}#ncitas{margin:10px 0 0}#ncitas:empty{display:none}.cr{padding:8px 0}.cr p{margin:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .cita{position:relative;overflow:hidden}
-.cq{position:absolute;inset:0;padding:14px 22px;display:grid;align-content:center;justify-items:center;gap:.35em;text-align:center;cursor:pointer;opacity:0;overflow:hidden;-webkit-tap-highlight-color:#0000}.cq.on{opacity:1;transition:opacity .35s}
-.cq p{margin:0;width:100%;font:var(--cw) var(--cs,20px)/var(--cl) var(--cf),Geist,sans-serif;color:#ededed;text-wrap:balance}.cq small{font-size:clamp(13px,calc(var(--cs,20px)*.42),19px);color:var(--mute);line-height:1.3}
+.cq{position:absolute;inset:0;padding:12px 30px;display:grid;align-content:center;justify-items:center;gap:8px;text-align:center;cursor:pointer;opacity:0;overflow:hidden;-webkit-tap-highlight-color:#0000}.cq.on{opacity:1;transition:opacity .35s}
+.cq p{margin:0;width:100%;max-width:23em;font:var(--cw) var(--cs,20px)/var(--cl) var(--cf),Geist,sans-serif;color:#dedede;text-wrap:balance}.cq small{font-size:13px;color:#8f8f8f;line-height:1.3}
 .cq.larga{overflow-y:auto;align-content:start}.cita.vacia{display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;color:var(--mute)}.cita.vacia p{margin:0}
 .sh1 .cita{margin:0 calc(50% - 50vw)}
 /* Hoy: todo en una pantalla, con la cita al final */

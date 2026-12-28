@@ -7,7 +7,7 @@ import * as CI from './citas.js';
 import { vShelf, actions as shA, input as shIn } from './shelf.js';
 import { openReader, loadPdf, renderPdf } from './reader.js';
 
-const VER = 8; // igual que el número en sw.js
+const VER = '8.1'; // igual que el número en sw.js
 const DEMO = !!window.LECTURA_CDN;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -162,13 +162,27 @@ function vStats() {
   <div><h2>Década de publicación</h2>${hbars(dec.map(([k, n]) => [k + 's', n])) || '<p class="mute">Sin fechas todavía.</p>'}</div></div>`;
 }
 let installEv = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; if (location.hash === '#ajustes') route(); });
-const citasN = t => { const n = CI.parse(t).length; return (n ? `${plur(n, 'cita reconocida', 'citas reconocidas')}. ` : '') + 'Pon una por línea, o sepáralas con una línea en blanco si ocupan varias. El autor va al final, después de un guion.'; };
-let ct; async function saveCitas(t) { clearTimeout(ct); if ((S.set.citas || '') === t) return; await setSet({ citas: t }); }
+let CD = { t: '', a: '', m: 'una', fijo: false }; // borrador: no se pierde al cambiar de pantalla
+const citaRows = l => l.map(([c, i]) => `<div class="ses"><div class="cr"><p>${esc(c.t)}</p>${c.a ? `<span class="mute small">${esc(c.a)}</span>` : ''}</div><div style="display:flex"><button type="button" class="link" data-a="citaed" data-i="${i}" aria-label="Editar cita: ${esc(c.t.slice(0, 40))}">Editar</button><button type="button" class="ic" data-a="citarm" data-i="${i}" aria-label="Borrar cita: ${esc(c.t.slice(0, 40))}">${ico('x')}</button></div></div>`).join('') || '<p class="mute">Todavía no has guardado ninguna.</p>';
+const citasNew = () => CD.m === 'varias' ? CI.parse(CD.t) : [CI.one(CD.t.split('\n'))].filter(Boolean).map(c => CD.a.trim() ? { ...c, a: CD.a.trim() } : c);
+function drawCD() {
+  const v = CD.m === 'varias', l = citasNew(), n = l.length; $('#cmodo').hidden = !CD.t.trim().includes('\n'); $('#caut').hidden = v; $$('#cmodo button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === CD.m));
+  $('#cbtn').disabled = !n; $('#cbtn').textContent = v && n > 1 ? `Agregar ${n} citas` : 'Agregar cita'; $('#ncitas').textContent = v ? 'Una por línea, o separadas con una línea en blanco. El autor va al final, después de un guion.' : n && l[0].a && !CD.a.trim() ? `Autor reconocido: ${l[0].a}` : '';
+}
+async function addCitas() { const l = citasNew(), n = await CI.add(l); if (!l.length) return; CD = { t: '', a: '', m: 'una', fijo: false }; const y = scrollY; route(); scrollTo(0, y); $('#ct').focus({ preventScroll: true }); toast(!n ? 'Esa cita ya estaba guardada.' : n < l.length ? `${plur(n, 'cita agregada', 'citas agregadas')}; las demás ya estaban.` : plur(n, 'cita agregada', 'citas agregadas') + '.'); }
+let cq = '';
+function citasSheet() { openSheet('Mis citas', `<div class="in"><input id="cqs" type="search" placeholder="Buscar por texto o autor" aria-label="Buscar en mis citas" value="${esc(cq)}"><div id="csl"></div></div>`); drawCS(); }
+function drawCS() { const q = norm(cq), l = CI.list().map((c, i) => [c, i]).filter(([c]) => !q || norm(c.t + ' ' + c.a).includes(q)); $('#csl').innerHTML = (q && !l.length ? '<p class="mute" style="margin-top:14px">Ninguna cita coincide.</p>' : citaRows(l.slice(0, 80))) + (l.length > 80 ? `<p class="mute small" style="margin-top:12px">Se muestran 80 de ${l.length}. Usa la búsqueda para encontrar las demás.</p>` : ''); }
+let cback = false; const citasVer = () => { if (cback) citasSheet(); else sheet.close(); const y = scrollY; if (location.hash === '#ajustes') route(); scrollTo(0, y); };
 function vAj() {
   const s = S.set;
   V.innerHTML = `<div class="top"><h1>Ajustes</h1></div>
   ${installEv ? '<button class="btn pri" data-a="install">Instalar en este dispositivo</button>' : ''}${isPersistent() ? '' : '<p class="note err">Este navegador no permite guardar datos. Lo que anotes se perderá al cerrar.</p>'}
-  <h2>Citas</h2><p class="mute">Escribe o pega aquí tus citas favoritas. Saldrán al azar en Estantería y en Hoy; toca una para ver otra.</p><label for="acitas" class="vh">Citas</label><textarea id="acitas" class="tcit" placeholder="Caminante, no hay camino, se hace camino al andar. — Antonio Machado">${esc(s.citas || '')}</textarea><p class="mute small" id="ncitas" role="status">${citasN(s.citas)}</p>
+  <h2>Citas</h2><form id="fcita"><label for="ct">Nueva cita</label><textarea id="ct" placeholder="Escribe o pega aquí el texto">${esc(CD.t)}</textarea>
+  <div id="cmodo" ${CD.t.includes('\n') ? '' : 'hidden'}>${seg('cmodo', [['una', 'Es una sola cita'], ['varias', 'Son varias']], CD.m, 'cmodo')}</div><div id="caut" ${CD.m === 'varias' ? 'hidden' : ''}><label for="ca">Autor</label><input id="ca" autocomplete="off" placeholder="Opcional" value="${esc(CD.a)}"></div>
+  <p class="mute small" id="ncitas" role="status"></p><button class="btn pri" id="cbtn" disabled>Agregar cita</button></form>
+  <div class="row2" style="margin-top:22px"><b>${plur(CI.list().length, 'cita guardada', 'citas guardadas')}</b>${CI.list().length > 3 ? '<button class="link" data-a="citas">Ver todas</button>' : ''}</div><div id="clist">${citaRows(CI.list().slice(0, 3).map((c, i) => [c, i]))}</div>
+  <label>Tamaño en pantalla</label>${seg('citaT', [['p', 'Pequeño'], ['m', 'Mediano'], ['g', 'Grande']], S.set.citaT || 'm', 'citat')}
   <h2>Metas</h2><p class="mute">Un día cuenta para tu racha al llegar a las páginas o a los minutos, lo que ocurra primero.</p>
   <div class="two"><div><label for="gp">Páginas al día</label><input id="gp" data-set="goalPages" type="number" inputmode="numeric" min="1" value="${s.goalPages}"></div><div><label for="gm">Minutos al día</label><input id="gm" data-set="goalMin" type="number" inputmode="numeric" min="1" value="${s.goalMin}"></div></div><label for="gy">Libros al año</label><input id="gy" data-set="goalYear" type="number" inputmode="numeric" min="1" value="${s.goalYear}">
   <h2>Carpeta de libros</h2>${DEMO ? '<p class="mute">La app instalada puede guardar tus ePub y PDF en una carpeta del teléfono, ordenados por autor.</p>' : !FO.supported() ? '<p class="mute">Este navegador no permite usar carpetas. Abre la app en Chrome 132 o posterior, en Android o computadora.</p>' : FO.name() ? `<p>Carpeta: <b>${esc(FO.name())}</b></p><p class="mute">Cada archivo se copia ahí como Autor/Título. Si cambias el título, el autor o los metadatos, la copia se actualiza.</p>${FO.pending().length ? `<p class="note">${plur(FO.pending().length, 'archivo falta', 'archivos faltan')} por copiar a la carpeta.</p>` : ''}<div class="btns">${FO.pending().length ? '<button class="btn pri" data-a="fosync">Copiar ahora</button>' : ''}<button class="btn" data-a="foscan">Buscar libros nuevos en la carpeta</button><button class="btn" data-a="fopick">Cambiar carpeta</button><button class="btn bad" data-a="foforget">Dejar de usarla</button></div><details class="note"><summary><b>Enviar al Kindle con KOReader</b></summary><ol style="padding-left:20px;margin:10px 0 0"><li>Una sola vez: instala en el Kindle el complemento <a href="https://github.com/kaikozlov/localsend.koplugin/releases" target="_blank" rel="noopener">LocalSend para KOReader</a>, y LocalSend en el teléfono.</li><li>Conecta ambos a la misma red Wi-Fi.</li><li>En KOReader abre Menú, Red, LocalSend y pulsa «Start server».</li><li>En la ficha del libro pulsa «Enviar a otra app», elige LocalSend y luego tu Kindle. Para enviar varios, abre LocalSend y elige tu carpeta de libros.</li></ol></details>` : '<p class="mute">Guarda tus ePub y PDF en una carpeta del teléfono, ordenados por autor, para enviarlos al Kindle u otras apps. Crea antes una, por ejemplo Libros dentro de Documentos: Android no deja elegir Descargas completa.</p><button class="btn pri" data-a="fopick">Elegir carpeta</button>'}
@@ -217,6 +231,7 @@ function route() {
   if (h !== cur) scrollTo(0, 0); cur = h;
   const v = m || h === 'biblioteca' ? 'estanteria' : h, est = !m && !['biblioteca', 'hoy', 'estadisticas', 'ajustes'].includes(h); V.classList.toggle('sh1', est); V.classList.toggle('hy', h === 'hoy'); $$('#nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   m ? vLibro(m[2]) : ({ biblioteca: vBib, estadisticas: vStats, ajustes: vAj, hoy: vHoy }[h] || (() => vShelf(V, { ico, esc, cover, ST })))();
+  if ($('#fcita')) drawCD();
 }
 addEventListener('hashchange', () => { if (sheet.open) sheet.close(); route(); });
 
@@ -491,7 +506,11 @@ async function startReader(id) {
 
 /* ---------- Acciones ---------- */
 const A = {
-  cita: () => CI.show(), ...shA, ...queueA,
+  cita: () => CI.show(), citas: () => { cq = ''; citasSheet(); }, cmodo: t => { CD.m = t.v; CD.fijo = true; drawCD(); },
+  citat: async (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); await setSet({ citaT: t.v }); },
+  citaed: t => { cback = sheet.open; const c = CI.list()[+t.i]; openSheet('Editar cita', `<form id="fcited" data-i="${t.i}"><label for="cet">Texto</label><textarea id="cet">${esc(c.t)}</textarea><label for="cea">Autor</label><input id="cea" autocomplete="off" placeholder="Opcional" value="${esc(c.a)}"><div class="foot"><button class="btn pri">Guardar cambios</button></div></form>`); },
+  citarm: async t => { cback = sheet.open; const old = CI.list(); if (cback && !await ask('¿Borrar esta cita?', 'Borrar cita', true)) return; await CI.store(old.filter((_, i) => i !== +t.i)); citasVer(); if (!cback) toast('Cita borrada.', async () => { await CI.store(old); route(); }); },
+  ...shA, ...queueA,
   close: () => sheet.close(), add: addSheet, scan, log: t => logSheet(t.id), more: (_, e) => { $('.syn').classList.remove('cut'); e.remove(); },
   seg: (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); if (e.parentElement.dataset.name === 'format') $('#eaud').hidden = t.v !== 'audio'; },
   timer: async t => { if (S.set.timer) { const { id, start } = S.set.timer, m = Math.max(1, Math.round((Date.now() - start) / 60000)); await setSet({ timer: null }); route(); logSheet(id, m); } else { await setSet({ timer: { id: t.id, start: Date.now() } }); route(); toast('Cronómetro en marcha. Puedes cerrar la app.'); } },
@@ -566,10 +585,10 @@ const A = {
 document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t && A[t.dataset.a]) A[t.dataset.a](t.dataset, t); });
 document.addEventListener('submit', e => {
   e.preventDefault(); const id = e.target.id;
-  if (id === 'fses') submitSes(); else if (id === 'fcov') loadCovers($('#cq').value); else if (id === 'fsearch') { $('#sq').blur(); doSearch($('#sq').value); } else if (id === 'fedit') submitEdit(); else if (id === 'fepub') submitEpub();
+  if (id === 'fses') submitSes(); else if (id === 'fcita') addCitas(); else if (id === 'fcited') { const x = $('#cet').value.replace(/\s+/g, ' ').trim(), a = $('#cea').value.trim(), k = +e.target.dataset.i; if (x) CI.store(CI.list().map((c, i) => i === k ? { t: x, a } : c)).then(citasVer); } else if (id === 'fcov') loadCovers($('#cq').value); else if (id === 'fsearch') { $('#sq').blur(); doSearch($('#sq').value); } else if (id === 'fedit') submitEdit(); else if (id === 'fepub') submitEpub();
   else if (id === 'fquote') { const b = book(e.target.dataset.id), t = $('#qt').value.trim(); if (t) { b.quotes = [...(b.quotes || []), { t, p: $('#qp').value.trim(), ts: Date.now() }]; save('books', b).then(() => { sheet.close(); route(); }); } }
 });
-document.addEventListener('input', e => { const t = e.target; if (t.id.startsWith('sh-') && t.type === 'range') shIn(t); else if (t.id.startsWith('ss-')) sesPreview(); else if (t.id === 'acitas') { $('#ncitas').textContent = citasN(t.value); clearTimeout(ct); const v = t.value; ct = setTimeout(() => saveCitas(v), 700); } else if (t.id === 'fq') { F.q = t.value; drawGrid(); }  });
+document.addEventListener('input', e => { const t = e.target; if (t.id.startsWith('sh-') && t.type === 'range') shIn(t); else if (t.id.startsWith('ss-')) sesPreview(); else if (t.id === 'ct') { CD.t = t.value; if (!CD.t.trim()) CD.fijo = false; if (!CD.fijo) CD.m = CI.several(CD.t) ? 'varias' : 'una'; drawCD(); } else if (t.id === 'ca') { CD.a = t.value; drawCD(); } else if (t.id === 'cqs') { cq = t.value; drawCS(); } else if (t.id === 'fq') { F.q = t.value; drawGrid(); }  });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.id.startsWith('sh-') && t.type !== 'range') return shIn(t);
   if (t.id === 'ffmt') { F.fmt = t.value; drawGrid(); } else if (t.id === 'fsort') { F.sort = t.value; drawGrid(); } else if (t.id === 'syear') { year = t.value; vStats(); }
@@ -578,7 +597,6 @@ document.addEventListener('change', async e => {
   else if (t.id === 'lb') sesSheet(t.value, '', { log: true });
   else if (t.id === 'bst') { const b = book(t.dataset.id); setStatus(b, t.value); await save('books', b); route(); if (t.value === 'terminado' && !b.rating) finishSheet(b); }
   else if (t.id === 'brev') { const b = book(t.dataset.id); b.review = t.value.trim(); await save('books', b); toast('Reseña guardada.'); }
-  else if (t.id === 'acitas') { await saveCitas(t.value); toast('Citas guardadas.'); }
   else if (t.dataset.set) { const n = Math.max(1, Math.round(num(t.value))); t.value = n; await setSet({ [t.dataset.set]: n }); toast('Meta guardada.'); }
   else if (t.id === 'gk') { await setSet({ gkey: t.value.trim() }); toast('Clave guardada.'); }
 });
