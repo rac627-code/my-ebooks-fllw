@@ -3,10 +3,11 @@ import { openEpub, readMeta, coverBlob, writeEpub, toImage, thumb, estimatePages
 import { search, details, fetchCover, sync, testKey, lookup, coverOptions } from './net.js';
 import { parse as parseGR } from './goodreads.js';
 import * as FO from './folder.js';
+import * as CI from './citas.js';
 import { vShelf, actions as shA, input as shIn } from './shelf.js';
 import { openReader, loadPdf, renderPdf } from './reader.js';
 
-const VER = 7; // igual que el número en sw.js
+const VER = 8; // igual que el número en sw.js
 const DEMO = !!window.LECTURA_CDN;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -80,16 +81,19 @@ function vHoy() {
   const year = ymd().slice(0, 4), done = books().filter(b => b.status === 'terminado' && b.finished?.startsWith(year)).length;
   const head = `<div class="day"><span>${day[0].toUpperCase() + day.slice(1)}</span><span>${r.c ? `Racha: ${plur(r.c, 'día', 'días')}` : 'Empieza tu racha hoy'}</span></div>`;
   const sample = books().some(b => b.demo) ? `<div class="note small">Los libros y sesiones que ves son de ejemplo. <button class="link" style="padding:0;min-height:0" data-a="cleardemo">Borrarlos y empezar de cero</button></div>` : '';
+  const n = l.length - 1, dia = [t.p || !t.m ? plur(t.p, 'página', 'páginas') : '', t.m ? hm(t.m) : ''].filter(Boolean).join(' y ');
   V.innerHTML = `<section class="hero">${head}${b ? `<div class="now"><a href="#libro-${b.id}" aria-label="Abrir ficha de ${esc(b.title)}">${cover(b)}</a><div><h1>${esc(b.title)}</h1><p class="who">${esc(b.author)}</p><p class="pcts">${nf(b.pct)}<small> %</small></p><p style="margin:0">${estado(b)}</p></div></div>
-    <div class="btns"><button class="btn pink" data-a="log" data-id="${b.id}">Registrar avance</button>${b.hasFile ? `<a class="btn" href="#leer-${b.id}">Leer ahora</a>` : ''}<button class="btn" data-a="timer" data-id="${b.id}">${run ? `Detener <span id="clock"></span>` : 'Cronómetro'}</button></div>`
+    <div class="btns"><button class="btn pink" data-a="log" data-id="${b.id}">Registrar</button>${b.hasFile ? `<a class="btn" href="#leer-${b.id}">Leer</a>` : ''}<button class="btn" data-a="timer" data-id="${b.id}">${run ? `Detener <span id="clock"></span>` : 'Cronómetro'}</button></div>`
     : `<h1>¿Qué estás leyendo?</h1><p class="who">Agrega el libro que tienes a medias, en papel, ebook o audio, y anota tu avance de hoy.</p><div class="btns"><button class="btn pink" data-a="add">Agregar un libro</button></div>`}</section>${sample}
-    <section><div class="goal"><div class="row2"><span class="big">${t.p || !t.m ? plur(t.p, 'página', 'páginas') : ''}${t.p && t.m ? ' y ' : ''}${t.m ? hm(t.m) : ''}</span><span class="mute">Meta: ${S.set.goalPages} páginas o ${S.set.goalMin} min</span></div>${bar(ratio(t) * 100)}</div>
+    <section class="meta1"><div class="row2"><span class="big">${dia}</span><span class="mute">de ${S.set.goalPages} pág. o ${S.set.goalMin} min</span></div>${bar(ratio(t) * 100)}
     <div class="week">${[0, 1, 2, 3, 4, 5, 6].map(i => { const d = addD(mon, i), x = D[d]; return `<div class="${d === ymd() ? 'hoy' : ''}" title="${x ? `${nf(x.p)} páginas, ${hm(x.m)}` : 'Sin lectura'}"><b class="${ok(x) ? 'ok' : ''}"><i style="height:${Math.min(100, ratio(x) * 100)}%"></i></b>${'LMXJVSD'[i]}</div>`; }).join('')}</div></section>
-    ${l.length > 1 ? `<h2>También estás leyendo</h2>${l.slice(1).map(b => `<div class="item"><a href="#libro-${b.id}">${cover(b)}</a><a href="#libro-${b.id}" style="color:inherit;text-decoration:none"><h3>${esc(b.title)}</h3><p>${nf(b.pct)} %${total(b) ? ' · ' + estado(b) : ''}</p>${bar(b.pct)}</a><button class="ic" data-a="log" data-id="${b.id}" aria-label="Registrar avance de ${esc(b.title)}">${ico('plus')}</button></div>`).join('')}` : ''}
-    <h2>Meta de ${year}</h2><div class="goal" style="margin:0"><div class="row2"><span class="big">${done} de ${plur(S.set.goalYear, 'libro', 'libros')}</span><span class="mute">${done ? paceYear(done) : ''}</span></div>${bar(done / S.set.goalYear * 100)}</div>`;
+    ${n > 0 ? `<section class="oth" aria-label="También estás leyendo">${l.slice(1).map(b => `<div><a href="#libro-${b.id}">${cover(b)}<span><b>${esc(b.title)}</b><small>${nf(b.pct)} %</small>${bar(b.pct)}</span></a><button class="ic" data-a="log" data-id="${b.id}" aria-label="Registrar avance de ${esc(b.title)}">${ico('plus')}</button></div>`).join('')}</section>` : ''}
+    <section class="meta1 anual"><div class="row2"><span><b>${done} de ${plur(S.set.goalYear, 'libro', 'libros')}</b> en ${year}</span><span class="mute">${done ? paceYear(done) : ''}</span></div>${bar(done / S.set.goalYear * 100)}</section>
+    ${CI.html}`;
+  CI.show();
   tickClock();
 }
-function paceYear(done) { const n = new Date(), a = new Date(n.getFullYear(), 0, 1), f = (n - a) / (new Date(n.getFullYear() + 1, 0, 1) - a), d = done - Math.floor(S.set.goalYear * f); return done >= S.set.goalYear ? 'Meta cumplida' : d > 0 ? `Vas ${plur(d, 'libro', 'libros')} por delante` : d < 0 ? `Vas ${plur(-d, 'libro', 'libros')} por detrás` : 'Vas al día'; }
+function paceYear(done) { const n = new Date(), a = new Date(n.getFullYear(), 0, 1), f = (n - a) / (new Date(n.getFullYear() + 1, 0, 1) - a), d = done - Math.floor(S.set.goalYear * f); return done >= S.set.goalYear ? 'Meta cumplida' : d > 0 ? `${plur(d, 'libro', 'libros')} por delante` : d < 0 ? `${plur(-d, 'libro', 'libros')} por detrás` : 'Vas al día'; }
 function tickClock() { const c = $('#clock'); if (c && S.set.timer) { const s = Math.floor((Date.now() - S.set.timer.start) / 1000); c.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; } }
 setInterval(tickClock, 1000);
 
@@ -158,10 +162,13 @@ function vStats() {
   <div><h2>Década de publicación</h2>${hbars(dec.map(([k, n]) => [k + 's', n])) || '<p class="mute">Sin fechas todavía.</p>'}</div></div>`;
 }
 let installEv = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; if (location.hash === '#ajustes') route(); });
+const citasN = t => { const n = CI.parse(t).length; return (n ? `${plur(n, 'cita reconocida', 'citas reconocidas')}. ` : '') + 'Pon una por línea, o sepáralas con una línea en blanco si ocupan varias. El autor va al final, después de un guion.'; };
+let ct; async function saveCitas(t) { clearTimeout(ct); if ((S.set.citas || '') === t) return; await setSet({ citas: t }); }
 function vAj() {
   const s = S.set;
   V.innerHTML = `<div class="top"><h1>Ajustes</h1></div>
   ${installEv ? '<button class="btn pri" data-a="install">Instalar en este dispositivo</button>' : ''}${isPersistent() ? '' : '<p class="note err">Este navegador no permite guardar datos. Lo que anotes se perderá al cerrar.</p>'}
+  <h2>Citas</h2><p class="mute">Escribe o pega aquí tus citas favoritas. Saldrán al azar en Estantería y en Hoy; toca una para ver otra.</p><label for="acitas" class="vh">Citas</label><textarea id="acitas" class="tcit" placeholder="Caminante, no hay camino, se hace camino al andar. — Antonio Machado">${esc(s.citas || '')}</textarea><p class="mute small" id="ncitas" role="status">${citasN(s.citas)}</p>
   <h2>Metas</h2><p class="mute">Un día cuenta para tu racha al llegar a las páginas o a los minutos, lo que ocurra primero.</p>
   <div class="two"><div><label for="gp">Páginas al día</label><input id="gp" data-set="goalPages" type="number" inputmode="numeric" min="1" value="${s.goalPages}"></div><div><label for="gm">Minutos al día</label><input id="gm" data-set="goalMin" type="number" inputmode="numeric" min="1" value="${s.goalMin}"></div></div><label for="gy">Libros al año</label><input id="gy" data-set="goalYear" type="number" inputmode="numeric" min="1" value="${s.goalYear}">
   <h2>Carpeta de libros</h2>${DEMO ? '<p class="mute">La app instalada puede guardar tus ePub y PDF en una carpeta del teléfono, ordenados por autor.</p>' : !FO.supported() ? '<p class="mute">Este navegador no permite usar carpetas. Abre la app en Chrome 132 o posterior, en Android o computadora.</p>' : FO.name() ? `<p>Carpeta: <b>${esc(FO.name())}</b></p><p class="mute">Cada archivo se copia ahí como Autor/Título. Si cambias el título, el autor o los metadatos, la copia se actualiza.</p>${FO.pending().length ? `<p class="note">${plur(FO.pending().length, 'archivo falta', 'archivos faltan')} por copiar a la carpeta.</p>` : ''}<div class="btns">${FO.pending().length ? '<button class="btn pri" data-a="fosync">Copiar ahora</button>' : ''}<button class="btn" data-a="foscan">Buscar libros nuevos en la carpeta</button><button class="btn" data-a="fopick">Cambiar carpeta</button><button class="btn bad" data-a="foforget">Dejar de usarla</button></div><details class="note"><summary><b>Enviar al Kindle con KOReader</b></summary><ol style="padding-left:20px;margin:10px 0 0"><li>Una sola vez: instala en el Kindle el complemento <a href="https://github.com/kaikozlov/localsend.koplugin/releases" target="_blank" rel="noopener">LocalSend para KOReader</a>, y LocalSend en el teléfono.</li><li>Conecta ambos a la misma red Wi-Fi.</li><li>En KOReader abre Menú, Red, LocalSend y pulsa «Start server».</li><li>En la ficha del libro pulsa «Enviar a otra app», elige LocalSend y luego tu Kindle. Para enviar varios, abre LocalSend y elige tu carpeta de libros.</li></ol></details>` : '<p class="mute">Guarda tus ePub y PDF en una carpeta del teléfono, ordenados por autor, para enviarlos al Kindle u otras apps. Crea antes una, por ejemplo Libros dentro de Documentos: Android no deja elegir Descargas completa.</p><button class="btn pri" data-a="fopick">Elegir carpeta</button>'}
@@ -208,7 +215,7 @@ function route() {
   if (reader && !h.startsWith('leer-')) { const r = reader; reader = null; r.close(); }
   if (m?.[1] === 'leer') { if (!reader) startReader(m[2]); return; }
   if (h !== cur) scrollTo(0, 0); cur = h;
-  const v = m || h === 'biblioteca' ? 'estanteria' : h, est = !m && !['biblioteca', 'hoy', 'estadisticas', 'ajustes'].includes(h); V.classList.toggle('sh1', est); $$('#nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const v = m || h === 'biblioteca' ? 'estanteria' : h, est = !m && !['biblioteca', 'hoy', 'estadisticas', 'ajustes'].includes(h); V.classList.toggle('sh1', est); V.classList.toggle('hy', h === 'hoy'); $$('#nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   m ? vLibro(m[2]) : ({ biblioteca: vBib, estadisticas: vStats, ajustes: vAj, hoy: vHoy }[h] || (() => vShelf(V, { ico, esc, cover, ST })))();
 }
 addEventListener('hashchange', () => { if (sheet.open) sheet.close(); route(); });
@@ -484,7 +491,7 @@ async function startReader(id) {
 
 /* ---------- Acciones ---------- */
 const A = {
-  ...shA, ...queueA,
+  cita: () => CI.show(), ...shA, ...queueA,
   close: () => sheet.close(), add: addSheet, scan, log: t => logSheet(t.id), more: (_, e) => { $('.syn').classList.remove('cut'); e.remove(); },
   seg: (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); if (e.parentElement.dataset.name === 'format') $('#eaud').hidden = t.v !== 'audio'; },
   timer: async t => { if (S.set.timer) { const { id, start } = S.set.timer, m = Math.max(1, Math.round((Date.now() - start) / 60000)); await setSet({ timer: null }); route(); logSheet(id, m); } else { await setSet({ timer: { id: t.id, start: Date.now() } }); route(); toast('Cronómetro en marcha. Puedes cerrar la app.'); } },
@@ -562,7 +569,7 @@ document.addEventListener('submit', e => {
   if (id === 'fses') submitSes(); else if (id === 'fcov') loadCovers($('#cq').value); else if (id === 'fsearch') { $('#sq').blur(); doSearch($('#sq').value); } else if (id === 'fedit') submitEdit(); else if (id === 'fepub') submitEpub();
   else if (id === 'fquote') { const b = book(e.target.dataset.id), t = $('#qt').value.trim(); if (t) { b.quotes = [...(b.quotes || []), { t, p: $('#qp').value.trim(), ts: Date.now() }]; save('books', b).then(() => { sheet.close(); route(); }); } }
 });
-document.addEventListener('input', e => { const t = e.target; if (t.id.startsWith('sh-') && t.type === 'range') shIn(t); else if (t.id.startsWith('ss-')) sesPreview(); else if (t.id === 'fq') { F.q = t.value; drawGrid(); }  });
+document.addEventListener('input', e => { const t = e.target; if (t.id.startsWith('sh-') && t.type === 'range') shIn(t); else if (t.id.startsWith('ss-')) sesPreview(); else if (t.id === 'acitas') { $('#ncitas').textContent = citasN(t.value); clearTimeout(ct); const v = t.value; ct = setTimeout(() => saveCitas(v), 700); } else if (t.id === 'fq') { F.q = t.value; drawGrid(); }  });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.id.startsWith('sh-') && t.type !== 'range') return shIn(t);
   if (t.id === 'ffmt') { F.fmt = t.value; drawGrid(); } else if (t.id === 'fsort') { F.sort = t.value; drawGrid(); } else if (t.id === 'syear') { year = t.value; vStats(); }
@@ -571,6 +578,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'lb') sesSheet(t.value, '', { log: true });
   else if (t.id === 'bst') { const b = book(t.dataset.id); setStatus(b, t.value); await save('books', b); route(); if (t.value === 'terminado' && !b.rating) finishSheet(b); }
   else if (t.id === 'brev') { const b = book(t.dataset.id); b.review = t.value.trim(); await save('books', b); toast('Reseña guardada.'); }
+  else if (t.id === 'acitas') { await saveCitas(t.value); toast('Citas guardadas.'); }
   else if (t.dataset.set) { const n = Math.max(1, Math.round(num(t.value))); t.value = n; await setSet({ [t.dataset.set]: n }); toast('Meta guardada.'); }
   else if (t.id === 'gk') { await setSet({ gkey: t.value.trim() }); toast('Clave guardada.'); }
 });

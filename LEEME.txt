@@ -2,4 +2,5 @@ LECTURA DIARIA
 
 Todos los archivos van sueltos en la raiz del repositorio, sin carpetas.
 Para actualizar: sube los archivos nuevos con el mismo nombre; reemplazan a los anteriores.
-Incluye JSZip (MIT), PDF.js (Apache 2.0) y las fuentes Literata y Geist (SIL OFL).
+Incluye JSZip (MIT), PDF.js (Apache 2.0) y las fuentes Literata, Geist, Playfair Display, Oswald, Caveat,
+Abril Fatface y Cormorant Garamond (SIL OFL) y Special Elite (Apache 2.0).
