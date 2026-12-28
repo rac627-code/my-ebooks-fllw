@@ -1,6 +1,6 @@
 // La app abre sin conexión. Al publicar cambios, sube el número de versión.
-const V = 'lectura-8.1', C = 'lectura-portadas';
-const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'app.js', 'db.js', 'epub.js', 'net.js', 'goodreads.js', 'shelf.js', 'folder.js', 'citas.js', 'cita-playfair.woff2', 'cita-oswald.woff2', 'cita-caveat.woff2', 'cita-elite.woff2', 'cita-abril.woff2', 'cita-cormorant.woff2', 'reader.js', 'jszip.min.js', 'pdf.min.js', 'pdf.worker.min.js', 'literata-latin-wght-normal.woff2', 'literata-latin-wght-italic.woff2', 'geist-latin-wght-normal.woff2', 'icon-192.png', 'icon-512.png'];
+const V = 'lectura-9', C = 'lectura-portadas';
+const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'app.js', 'db.js', 'epub.js', 'net.js', 'goodreads.js', 'shelf.js', 'folder.js', 'citas.js', 'resumen.js', 'cita-playfair.woff2', 'cita-oswald.woff2', 'cita-caveat.woff2', 'cita-elite.woff2', 'cita-abril.woff2', 'cita-cormorant.woff2', 'reader.js', 'jszip.min.js', 'pdf.min.js', 'pdf.worker.min.js', 'literata-latin-wght-normal.woff2', 'literata-latin-wght-italic.woff2', 'geist-latin-wght-normal.woff2', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

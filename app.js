@@ -4,10 +4,11 @@ import { search, details, fetchCover, sync, testKey, lookup, coverOptions } from
 import { parse as parseGR } from './goodreads.js';
 import * as FO from './folder.js';
 import * as CI from './citas.js';
+import * as RE from './resumen.js';
 import { vShelf, actions as shA, input as shIn } from './shelf.js';
 import { openReader, loadPdf, renderPdf } from './reader.js';
 
-const VER = '8.1'; // igual que el número en sw.js
+const VER = '9'; // igual que el número en sw.js
 const DEMO = !!window.LECTURA_CDN;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -152,6 +153,7 @@ function vStats() {
   const wd = Array(7).fill(0); ss.forEach(s => wd[(dt(s.date).getDay() + 6) % 7] += Math.max((s.pages || 0) / S.set.goalPages, (s.minutes || 0) / S.set.goalMin)); const wdn = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'], bw = wd.indexOf(Math.max(...wd));
   const lib = books(), dec = count(lib.map(b => { const y = String(b.firstYear || b.published || '').match(/\b(1[4-9]|20)\d\d\b/); return y ? y[0].slice(0, 3) + '0' : ''; })).sort((a, b) => a[0] - b[0]), dur = fin.filter(b => b.started && b.finished).map(b => (dt(b.finished) - dt(b.started)) / 864e5 + 1);
   V.innerHTML = `<div class="top"><h1>Estadísticas</h1><select id="syear" aria-label="Periodo" style="width:auto"><option value="">Todo</option>${yrs.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+  <a class="wrapb" href="#resumen"><span><b>Mi resumen de lectura</b><small>De la semana, el mes o el año, listo para compartir</small></span><i aria-hidden="true"><u></u><u></u><u></u><u></u></i></a>
   <div class="kpi">${[[nf(fin.length), fin.length === 1 ? 'libro terminado' : 'libros terminados'], [nf(pag), 'páginas leídas'], [hm(min), 'de lectura y escucha'], [rated.length ? nf(rated.reduce((a, b) => a + b.rating, 0) / rated.length, 1) : 'Sin datos', 'puntuación media'], [nf(r.c), 'días de racha actual'], [nf(r.best), 'días en tu mejor racha'], [nf(days), 'días con lectura'], [dur.length ? nf(dur.reduce((a, x) => a + x, 0) / dur.length) : 'Sin datos', 'días por libro, de media']].map(([a, t]) => `<div><span class="big">${a}</span><span class="mute">${t}</span></div>`).join('')}</div>
   <h2>${days ? `Lees más los ${wdn[bw]}${bw > 4 ? 's' : ''}` : 'Tus últimas 20 semanas'}</h2><p class="mute small">Últimas 20 semanas, de lunes a domingo. El tono más intenso marca los días con la meta cumplida.</p><div class="heat">${heat}</div>
   <div class="duo"><div><h2>Páginas anotadas por mes, ${Y}</h2>${cols(mp)}</div><div><h2>Minutos anotados por mes, ${Y}</h2>${cols(mm)}</div><div><h2>Libros terminados por mes, ${Y}</h2>${cols(mb)}</div>
@@ -229,8 +231,8 @@ function route() {
   if (reader && !h.startsWith('leer-')) { const r = reader; reader = null; r.close(); }
   if (m?.[1] === 'leer') { if (!reader) startReader(m[2]); return; }
   if (h !== cur) scrollTo(0, 0); cur = h;
-  const v = m || h === 'biblioteca' ? 'estanteria' : h, est = !m && !['biblioteca', 'hoy', 'estadisticas', 'ajustes'].includes(h); V.classList.toggle('sh1', est); V.classList.toggle('hy', h === 'hoy'); $$('#nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  m ? vLibro(m[2]) : ({ biblioteca: vBib, estadisticas: vStats, ajustes: vAj, hoy: vHoy }[h] || (() => vShelf(V, { ico, esc, cover, ST })))();
+  const v = m || h === 'biblioteca' ? 'estanteria' : h === 'resumen' ? 'estadisticas' : h, est = !m && !['biblioteca', 'resumen', 'hoy', 'estadisticas', 'ajustes'].includes(h); V.classList.toggle('sh1', est); V.classList.toggle('hy', h === 'hoy'); $$('#nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  m ? vLibro(m[2]) : ({ biblioteca: vBib, estadisticas: vStats, ajustes: vAj, hoy: vHoy, resumen: () => RE.vista(V, { ico, esc, toast, download }) }[h] || (() => vShelf(V, { ico, esc, cover, ST })))();
   if ($('#fcita')) drawCD();
 }
 addEventListener('hashchange', () => { if (sheet.open) sheet.close(); route(); });
@@ -510,7 +512,7 @@ const A = {
   citat: async (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); await setSet({ citaT: t.v }); },
   citaed: t => { cback = sheet.open; const c = CI.list()[+t.i]; openSheet('Editar cita', `<form id="fcited" data-i="${t.i}"><label for="cet">Texto</label><textarea id="cet">${esc(c.t)}</textarea><label for="cea">Autor</label><input id="cea" autocomplete="off" placeholder="Opcional" value="${esc(c.a)}"><div class="foot"><button class="btn pri">Guardar cambios</button></div></form>`); },
   citarm: async t => { cback = sheet.open; const old = CI.list(); if (cback && !await ask('¿Borrar esta cita?', 'Borrar cita', true)) return; await CI.store(old.filter((_, i) => i !== +t.i)); citasVer(); if (!cback) toast('Cita borrada.', async () => { await CI.store(old); route(); }); },
-  ...shA, ...queueA,
+  ...shA, ...queueA, ...RE.actions,
   close: () => sheet.close(), add: addSheet, scan, log: t => logSheet(t.id), more: (_, e) => { $('.syn').classList.remove('cut'); e.remove(); },
   seg: (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); if (e.parentElement.dataset.name === 'format') $('#eaud').hidden = t.v !== 'audio'; },
   timer: async t => { if (S.set.timer) { const { id, start } = S.set.timer, m = Math.max(1, Math.round((Date.now() - start) / 60000)); await setSet({ timer: null }); route(); logSheet(id, m); } else { await setSet({ timer: { id: t.id, start: Date.now() } }); route(); toast('Cronómetro en marcha. Puedes cerrar la app.'); } },

@@ -48,7 +48,7 @@ export async function remove(kind, id) {
     for (const s of S.sessions.filter(s => s.bookId === id && !s.deleted)) await save('sessions', { id: s.id, deleted: true });
   }
 }
-const LOCAL = ['token', 'gistId', 'lastSync', 'gkey', 'timer', 'lastBackup', 'shelf', 'folder'];
+const LOCAL = ['token', 'gistId', 'lastSync', 'gkey', 'timer', 'lastBackup', 'shelf', 'folder', 'wrap'];
 export async function setSet(p) {
   Object.assign(S.set, p);
   if (Object.keys(p).some(k => !LOCAL.includes(k))) { S.set.updatedAt = Date.now(); hook(); }
