@@ -5,10 +5,12 @@ import { parse as parseGR } from './goodreads.js';
 import * as FO from './folder.js';
 import * as CI from './citas.js';
 import * as RE from './resumen.js';
+import * as CR from './cristal.js';
+import { vCal, actions as calA } from './calendario.js';
 import { vShelf, actions as shA, input as shIn } from './shelf.js';
 import { openReader, loadPdf, renderPdf } from './reader.js';
 
-const VER = '9'; // igual que el número en sw.js
+const VER = '10'; // igual que el número en sw.js
 const DEMO = !!window.LECTURA_CDN;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -51,7 +53,7 @@ const PAT = ['none', 'radial-gradient(circle at 72% 66%,#ffffff24 0 27%,#0000 27
 const hash = s => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 function cover(b) {
   const h = hash(b.title || ''), [c, i] = PAL[h % PAL.length], pt = PAT[(h >> 4) % PAT.length], src = b.thumb || (/^https:\/\//.test(b.coverUrl || '') && !DEMO ? b.coverUrl : '');
-  return `<span class="cw"><span class="cov" style="position:relative;inset:auto;max-height:none;--c:${c};--ci:${i};background-image:${pt}"><span>${esc(b.title)}</span><i>${esc(b.author)}</i>${src ? `<img src="${esc(src)}" alt="" loading="lazy" data-cov>` : ''}</span></span>`;
+  return `<span class="cw"><span class="cov" style="position:relative;inset:auto;max-height:none;--c:${c};--ci:${i};background-image:${pt}"><span>${esc(b.title)}</span><i>${esc(b.author)}</i><em aria-hidden="true">${esc((b.title || '').replace(/^(el|la|los|las|un|una)\s+/i, '').charAt(0).toUpperCase())}</em>${src ? `<img src="${esc(src)}" alt="" loading="lazy" data-cov>` : ''}</span></span>`;
 }
 document.addEventListener('error', e => { if (e.target.matches?.('[data-cov]')) e.target.remove(); }, true);
 const bar = p => `<div class="bar"><b style="width:${Math.min(100, Math.max(0, p))}%"></b></div>`;
@@ -86,7 +88,7 @@ function vHoy() {
   V.innerHTML = `<section class="hero">${head}${b ? `<div class="now"><a href="#libro-${b.id}" aria-label="Abrir ficha de ${esc(b.title)}">${cover(b)}</a><div><h1>${esc(b.title)}</h1><p class="who">${esc(b.author)}</p><p class="pcts">${nf(b.pct)}<small> %</small></p><p style="margin:0">${estado(b)}</p></div></div>
     <div class="btns"><button class="btn pink" data-a="log" data-id="${b.id}">Registrar</button>${b.hasFile ? `<a class="btn" href="#leer-${b.id}">Leer</a>` : ''}<button class="btn" data-a="timer" data-id="${b.id}">${run ? `Detener <span id="clock"></span>` : 'Cronómetro'}</button></div>`
     : `<h1>¿Qué estás leyendo?</h1><p class="who">Agrega el libro que tienes a medias, en papel, ebook o audio, y anota tu avance de hoy.</p><div class="btns"><button class="btn pink" data-a="add">Agregar un libro</button></div>`}</section>${sample}
-    <section class="meta1"><div class="row2"><span class="big">${dia}</span><span class="mute">de ${S.set.goalPages} pág. o ${S.set.goalMin} min</span></div>${bar(ratio(t) * 100)}
+    <section class="meta1 caja"><div class="row2"><span class="big">${dia}</span><span class="mute">de ${S.set.goalPages} pág. o ${S.set.goalMin} min</span></div>${bar(ratio(t) * 100)}
     <div class="week">${[0, 1, 2, 3, 4, 5, 6].map(i => { const d = addD(mon, i), x = D[d]; return `<div class="${d === ymd() ? 'hoy' : ''}" title="${x ? `${nf(x.p)} páginas, ${hm(x.m)}` : 'Sin lectura'}"><b class="${ok(x) ? 'ok' : ''}"><i style="height:${Math.min(100, ratio(x) * 100)}%"></i></b>${'LMXJVSD'[i]}</div>`; }).join('')}</div></section>
     ${n > 0 ? `<section class="oth" aria-label="También estás leyendo">${l.slice(1).map(b => `<div><a href="#libro-${b.id}">${cover(b)}<span><b>${esc(b.title)}</b><small>${nf(b.pct)} %</small>${bar(b.pct)}</span></a><button class="ic" data-a="log" data-id="${b.id}" aria-label="Registrar avance de ${esc(b.title)}">${ico('plus')}</button></div>`).join('')}</section>` : ''}
     <section class="meta1 anual"><div class="row2"><span><b>${done} de ${plur(S.set.goalYear, 'libro', 'libros')}</b> en ${year}</span><span class="mute">${done ? paceYear(done) : ''}</span></div>${bar(done / S.set.goalYear * 100)}</section>
@@ -145,8 +147,9 @@ function vStats() {
   if (year && !yrs.includes(year)) year = '';
   const inY = d => !year || d?.startsWith(year), ss = all.filter(s => inY(s.date)), fin = books().filter(b => b.status === 'terminado' && inY(b.finished)), rated = fin.filter(b => b.rating);
   const D = porDia(), r = rachas(D), reg = all.reduce((m, s) => { m[s.bookId] = (m[s.bookId] || 0) + (s.pages || 0); return m; }, {}), pag = ss.reduce((a, s) => a + (s.pages || 0), 0) + fin.filter(b => b.format !== 'audio').reduce((a, b) => a + Math.max(0, (b.pages || 0) - (reg[b.id] || 0)), 0), min = ss.reduce((a, s) => a + (s.minutes || 0), 0), days = new Set(ss.map(s => s.date)).size;
-  const Y = year || ymd().slice(0, 4), M = 'EFMAMJJASOND', mp = Array(12).fill(0), mm = Array(12).fill(0), mb = Array(12).fill(0);
-  all.filter(s => s.date.startsWith(Y)).forEach(s => { mp[+s.date.slice(5, 7) - 1] += s.pages || 0; mm[+s.date.slice(5, 7) - 1] += s.minutes || 0; }); books().filter(b => b.status === 'terminado' && b.finished?.startsWith(Y)).forEach(b => mb[+b.finished.slice(5, 7) - 1]++);
+  // Con «Todo» se ven los últimos 12 meses; con un año, ese año. Así enero no empieza en blanco.
+  const hoyM = new Date(), ms = Array.from({ length: 12 }, (_, i) => year ? `${year}-${String(i + 1).padStart(2, '0')}` : ymd(new Date(hoyM.getFullYear(), hoyM.getMonth() - 11 + i, 1, 12)).slice(0, 7)), M = ms.map(m => 'EFMAMJJASOND'[+m.slice(5) - 1]), Y = year || 'últimos 12 meses', mp = Array(12).fill(0), mm = Array(12).fill(0), mb = Array(12).fill(0);
+  all.forEach(s => { const k = ms.indexOf(s.date.slice(0, 7)); if (k >= 0) { mp[k] += s.pages || 0; mm[k] += s.minutes || 0; } }); books().filter(b => b.status === 'terminado' && b.finished).forEach(b => { const k = ms.indexOf(b.finished.slice(0, 7)); if (k >= 0) mb[k]++; });
   const cols = (a, f = nf) => { const mx = Math.max(1, ...a); return `<div class="cols">${a.map((v, i) => `<div title="${f(v)}"><span>${v ? f(v) : ''}</span><b style="height:${v / mx * 140}px"></b>${M[i]}</div>`).join('')}</div>`; };
   const start = addD(ymd(), -((new Date().getDay() + 6) % 7) - 7 * 19); let heat = '';
   for (let i = 0; i < 140; i++) { const d = addD(start, i), x = D[d], q = ratio(x); heat += `<i class="${d > ymd() ? 'no' : !x ? '' : q >= .999 ? 'l3' : q >= .5 ? 'l2' : 'l1'}" title="${fecha(d)}: ${x ? `${nf(x.p)} páginas, ${hm(x.m)}` : 'sin lectura'}"></i>`; }
@@ -155,13 +158,14 @@ function vStats() {
   V.innerHTML = `<div class="top"><h1>Estadísticas</h1><select id="syear" aria-label="Periodo" style="width:auto"><option value="">Todo</option>${yrs.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
   <a class="wrapb" href="#resumen"><span><b>Mi resumen de lectura</b><small>De la semana, el mes o el año, listo para compartir</small></span><i aria-hidden="true"><u></u><u></u><u></u><u></u></i></a>
   <div class="kpi">${[[nf(fin.length), fin.length === 1 ? 'libro terminado' : 'libros terminados'], [nf(pag), 'páginas leídas'], [hm(min), 'de lectura y escucha'], [rated.length ? nf(rated.reduce((a, b) => a + b.rating, 0) / rated.length, 1) : 'Sin datos', 'puntuación media'], [nf(r.c), 'días de racha actual'], [nf(r.best), 'días en tu mejor racha'], [nf(days), 'días con lectura'], [dur.length ? nf(dur.reduce((a, x) => a + x, 0) / dur.length) : 'Sin datos', 'días por libro, de media']].map(([a, t]) => `<div><span class="big">${a}</span><span class="mute">${t}</span></div>`).join('')}</div>
-  <h2>${days ? `Lees más los ${wdn[bw]}${bw > 4 ? 's' : ''}` : 'Tus últimas 20 semanas'}</h2><p class="mute small">Últimas 20 semanas, de lunes a domingo. El tono más intenso marca los días con la meta cumplida.</p><div class="heat">${heat}</div>
-  <div class="duo"><div><h2>Páginas anotadas por mes, ${Y}</h2>${cols(mp)}</div><div><h2>Minutos anotados por mes, ${Y}</h2>${cols(mm)}</div><div><h2>Libros terminados por mes, ${Y}</h2>${cols(mb)}</div>
+  <section class="gc"><h2>${days ? `Lees más los ${wdn[bw]}${bw > 4 ? 's' : ''}` : 'Tus últimas 20 semanas'}</h2><p class="mute small">Últimas 20 semanas, de lunes a domingo. El tono más intenso marca los días con la meta cumplida.</p><div class="heat">${heat}</div></section>
+  <div class="duo"><div><h2>Páginas anotadas, ${Y}</h2>${cols(mp)}</div><div><h2>Minutos anotados, ${Y}</h2>${cols(mm)}</div><div><h2>Libros terminados, ${Y}</h2>${cols(mb)}</div>
   <div><h2>Tus puntuaciones</h2>${rated.length ? hbars([5, 4, 3, 2, 1].map(n => [plur(n, 'estrella', 'estrellas'), rated.filter(b => b.rating === n).length])) : '<p class="mute">Puntúa los libros que termines para ver el reparto.</p>'}</div></div>
-  <h2 style="font-size:28px;margin-top:48px">Tu biblioteca</h2><p class="mute">${plur(lib.length, 'libro', 'libros')} en total, ${nf(lib.reduce((a, b) => a + (b.pages || 0), 0))} páginas. ${plur(lib.filter(b => b.status === 'pendiente').length, 'libro te espera', 'libros te esperan')} por leer.</p>
+  <h2 class="rvt" style="font-size:26px;margin-top:40px">Tu biblioteca</h2><p class="mute rvt">${plur(lib.length, 'libro', 'libros')} en total, ${nf(lib.reduce((a, b) => a + (b.pages || 0), 0))} páginas. ${plur(lib.filter(b => b.status === 'pendiente').length, 'libro te espera', 'libros te esperan')} por leer.</p>
   <div class="duo"><div><h2>Formatos</h2>${hbars(count(lib.map(b => FMT[b.format])))}</div><div><h2>Estados</h2>${hbars(count(lib.map(b => ST[b.status])))}</div>
   <div><h2>Autores más presentes</h2>${hbars(count(lib.flatMap(b => (b.author || '').split(/,\s*/))).slice(0, 6))}</div><div><h2>Géneros</h2>${hbars(count(lib.flatMap(b => b.subjects || [])).slice(0, 8)) || '<p class="mute">Sin géneros todavía.</p>'}</div>
   <div><h2>Década de publicación</h2>${hbars(dec.map(([k, n]) => [k + 's', n])) || '<p class="mute">Sin fechas todavía.</p>'}</div></div>`;
+  CR.revelar(V);
 }
 let installEv = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; if (location.hash === '#ajustes') route(); });
 let CD = { t: '', a: '', m: 'una', fijo: false }; // borrador: no se pierde al cambiar de pantalla
@@ -185,6 +189,7 @@ function vAj() {
   <p class="mute small" id="ncitas" role="status"></p><button class="btn pri" id="cbtn" disabled>Agregar cita</button></form>
   <div class="row2" style="margin-top:22px"><b>${plur(CI.list().length, 'cita guardada', 'citas guardadas')}</b>${CI.list().length > 3 ? '<button class="link" data-a="citas">Ver todas</button>' : ''}</div><div id="clist">${citaRows(CI.list().slice(0, 3).map((c, i) => [c, i]))}</div>
   <label>Tamaño en pantalla</label>${seg('citaT', [['p', 'Pequeño'], ['m', 'Mediano'], ['g', 'Grande']], S.set.citaT || 'm', 'citat')}
+  <h2>Apariencia</h2><p class="mute">Si notas lenta la app al desplazarte, usa el cristal ligero.</p>${seg('glass', [['completo', 'Cristal completo'], ['ligero', 'Ligero']], S.set.glass || 'completo', 'cristal')}
   <h2>Metas</h2><p class="mute">Un día cuenta para tu racha al llegar a las páginas o a los minutos, lo que ocurra primero.</p>
   <div class="two"><div><label for="gp">Páginas al día</label><input id="gp" data-set="goalPages" type="number" inputmode="numeric" min="1" value="${s.goalPages}"></div><div><label for="gm">Minutos al día</label><input id="gm" data-set="goalMin" type="number" inputmode="numeric" min="1" value="${s.goalMin}"></div></div><label for="gy">Libros al año</label><input id="gy" data-set="goalYear" type="number" inputmode="numeric" min="1" value="${s.goalYear}">
   <h2>Carpeta de libros</h2>${DEMO ? '<p class="mute">La app instalada puede guardar tus ePub y PDF en una carpeta del teléfono, ordenados por autor.</p>' : !FO.supported() ? '<p class="mute">Este navegador no permite usar carpetas. Abre la app en Chrome 132 o posterior, en Android o computadora.</p>' : FO.name() ? `<p>Carpeta: <b>${esc(FO.name())}</b></p><p class="mute">Cada archivo se copia ahí como Autor/Título. Si cambias el título, el autor o los metadatos, la copia se actualiza.</p>${FO.pending().length ? `<p class="note">${plur(FO.pending().length, 'archivo falta', 'archivos faltan')} por copiar a la carpeta.</p>` : ''}<div class="btns">${FO.pending().length ? '<button class="btn pri" data-a="fosync">Copiar ahora</button>' : ''}<button class="btn" data-a="foscan">Buscar libros nuevos en la carpeta</button><button class="btn" data-a="fopick">Cambiar carpeta</button><button class="btn bad" data-a="foforget">Dejar de usarla</button></div><details class="note"><summary><b>Enviar al Kindle con KOReader</b></summary><ol style="padding-left:20px;margin:10px 0 0"><li>Una sola vez: instala en el Kindle el complemento <a href="https://github.com/kaikozlov/localsend.koplugin/releases" target="_blank" rel="noopener">LocalSend para KOReader</a>, y LocalSend en el teléfono.</li><li>Conecta ambos a la misma red Wi-Fi.</li><li>En KOReader abre Menú, Red, LocalSend y pulsa «Start server».</li><li>En la ficha del libro pulsa «Enviar a otra app», elige LocalSend y luego tu Kindle. Para enviar varios, abre LocalSend y elige tu carpeta de libros.</li></ol></details>` : '<p class="mute">Guarda tus ePub y PDF en una carpeta del teléfono, ordenados por autor, para enviarlos al Kindle u otras apps. Crea antes una, por ejemplo Libros dentro de Documentos: Android no deja elegir Descargas completa.</p><button class="btn pri" data-a="fopick">Elegir carpeta</button>'}
@@ -231,8 +236,10 @@ function route() {
   if (reader && !h.startsWith('leer-')) { const r = reader; reader = null; r.close(); }
   if (m?.[1] === 'leer') { if (!reader) startReader(m[2]); return; }
   if (h !== cur) scrollTo(0, 0); cur = h;
-  const v = m || h === 'biblioteca' ? 'estanteria' : h === 'resumen' ? 'estadisticas' : h, est = !m && !['biblioteca', 'resumen', 'hoy', 'estadisticas', 'ajustes'].includes(h); V.classList.toggle('sh1', est); V.classList.toggle('hy', h === 'hoy'); $$('#nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  m ? vLibro(m[2]) : ({ biblioteca: vBib, estadisticas: vStats, ajustes: vAj, hoy: vHoy, resumen: () => RE.vista(V, { ico, esc, toast, download }) }[h] || (() => vShelf(V, { ico, esc, cover, ST })))();
+  const v = m || h === 'biblioteca' ? 'estanteria' : h === 'resumen' ? 'estadisticas' : h, est = !m && !['biblioteca', 'resumen', 'calendario', 'hoy', 'estadisticas', 'ajustes'].includes(h); V.classList.toggle('sh1', est); V.classList.toggle('hy', h === 'hoy'); $$('#nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  $('#nav').style.setProperty('--n', Math.max(0, $$('#nav a').findIndex(a => a.hasAttribute('aria-current')))); V.classList.toggle('est', h === 'estadisticas');
+  const ab = m ? book(m[2]) : h === 'hoy' ? leyendo()[0] : null; CR.ambiente(ab && (ab.thumb || (/^https:\/\//.test(ab.coverUrl || '') && !DEMO ? ab.coverUrl : '')));
+  m ? vLibro(m[2]) : ({ biblioteca: vBib, estadisticas: vStats, ajustes: vAj, hoy: vHoy, calendario: () => vCal(V, { ico, esc, cover, ymd, nf, hm, tramo, openSheet, logSheet }), resumen: () => RE.vista(V, { ico, esc, toast, download }) }[h] || (() => vShelf(V, { ico, esc, cover, ST })))();
   if ($('#fcita')) drawCD();
 }
 addEventListener('hashchange', () => { if (sheet.open) sheet.close(); route(); });
@@ -280,11 +287,11 @@ async function setTotal(b, n) {
 }
 const UNI = { fisico: [['uni', 'Página'], ['pct', '%'], ['mas', '+ Páginas']], ebook: [['pct', '%'], ['uni', 'Página'], ['mas', '+ Páginas']], audio: [['uni', 'Minuto'], ['pct', '%'], ['mas', '+ Minutos']] };
 const fld = (id, t, v = '', ex = 'inputmode="decimal"', ty = 'text') => `<div><label for="ss-${id}">${t}</label><input id="ss-${id}" type="${ty}" autocomplete="off" value="${esc(v)}" ${ex}></div>`;
-const logSheet = (id, minutes) => { const b = book(id) || leyendo()[0] || books().find(b => b.status !== 'terminado'); b ? sesSheet(b.id, '', { log: true, minutes }) : addSheet(); };
+const logSheet = (id, minutes, date) => { const b = book(id) || leyendo()[0] || books().find(b => b.status !== 'terminado'); b ? sesSheet(b.id, '', { log: true, minutes, date }) : addSheet(); };
 function sesSheet(id, sid, o = {}) {
   const b = book(id), s = sid && sessions().find(x => x.id === sid); if (!b || (sid && !s)) return;
   const ul = serie(id).pop(), u = UNI[b.format], def = b.logMode && u.some(m => m[0] === b.logMode) ? b.logMode : u[0][0];
-  SE = { id, sid, dias: 'uno', uni: b.format === 'audio' && o.minutes ? 'mas' : def, log: o.log, v: { d: s?.date || (b.status === 'terminado' && b.finished) || ymd(), a: ul && ul.to < 99.95 && ul.date < ymd() ? addD(ul.date, 1) : b.started || '', z: b.finished || ymd(), n: s?.note || '', w: 't', m: b.format === 'audio' ? '' : s ? s.minutes || '' : o.minutes || '' } };
+  SE = { id, sid, dias: 'uno', uni: b.format === 'audio' && o.minutes ? 'mas' : def, log: o.log, v: { d: s?.date || o.date || (b.status === 'terminado' && b.finished) || ymd(), a: ul && ul.to < 99.95 && ul.date < ymd() ? addD(ul.date, 1) : b.started || '', z: b.finished || ymd(), n: s?.note || '', w: 't', m: b.format === 'audio' ? '' : s ? s.minutes || '' : o.minutes || '' } };
   if (s) { SE.from = s.from ?? posEn(b, s.date, sid); SE.to = s.to ?? (total(b) ? Math.min(100, SE.from + (b.format === 'audio' ? s.minutes || 0 : s.pages || 0) / total(b) * 100) : SE.from); SE.o = { from: SE.from, to: SE.to }; }
   else if (b.format === 'audio' && o.minutes && total(b)) SE.to = Math.min(100, posEn(b, ymd()) + o.minutes / total(b) * 100);
   const l = o.log ? books().filter(x => x.status !== 'terminado' || x.id === id).sort((a, b) => (b.status === 'leyendo') - (a.status === 'leyendo') || a.title.localeCompare(b.title, 'es')) : [];
@@ -512,7 +519,8 @@ const A = {
   citat: async (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); await setSet({ citaT: t.v }); },
   citaed: t => { cback = sheet.open; const c = CI.list()[+t.i]; openSheet('Editar cita', `<form id="fcited" data-i="${t.i}"><label for="cet">Texto</label><textarea id="cet">${esc(c.t)}</textarea><label for="cea">Autor</label><input id="cea" autocomplete="off" placeholder="Opcional" value="${esc(c.a)}"><div class="foot"><button class="btn pri">Guardar cambios</button></div></form>`); },
   citarm: async t => { cback = sheet.open; const old = CI.list(); if (cback && !await ask('¿Borrar esta cita?', 'Borrar cita', true)) return; await CI.store(old.filter((_, i) => i !== +t.i)); citasVer(); if (!cback) toast('Cita borrada.', async () => { await CI.store(old); route(); }); },
-  ...shA, ...queueA, ...RE.actions,
+  ...shA, ...queueA, ...RE.actions, ...calA,
+  cristal: async (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); await setSet({ glass: t.v }); CR.modo(t.v); },
   close: () => sheet.close(), add: addSheet, scan, log: t => logSheet(t.id), more: (_, e) => { $('.syn').classList.remove('cut'); e.remove(); },
   seg: (t, e) => { $$('button', e.parentElement).forEach(x => x.setAttribute('aria-pressed', x === e)); if (e.parentElement.dataset.name === 'format') $('#eaud').hidden = t.v !== 'audio'; },
   timer: async t => { if (S.set.timer) { const { id, start } = S.set.timer, m = Math.max(1, Math.round((Date.now() - start) / 60000)); await setSet({ timer: null }); route(); logSheet(id, m); } else { await setSet({ timer: { id: t.id, start: Date.now() } }); route(); toast('Cronómetro en marcha. Puedes cerrar la app.'); } },
@@ -596,7 +604,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'ffmt') { F.fmt = t.value; drawGrid(); } else if (t.id === 'fsort') { F.sort = t.value; drawGrid(); } else if (t.id === 'syear') { year = t.value; vStats(); }
   else if (t.id === 'ss-d' || t.id === 'ss-a') { const b = book(SE.id), p = sesPos(b), ig = !p.err && Math.abs(p.from - inicio(b)) < 1e-9; if (p.err || !ig) { sesPreview(); return; } keep(); if (p.to != null) SE.to = p.to; if (!SE.sid) SE.from = undefined; drawSes(); }
   else if (t.id.startsWith('ss-')) sesPreview();
-  else if (t.id === 'lb') sesSheet(t.value, '', { log: true });
+  else if (t.id === 'lb') sesSheet(t.value, '', { log: true, date: SE.v.d });
   else if (t.id === 'bst') { const b = book(t.dataset.id); setStatus(b, t.value); await save('books', b); route(); if (t.value === 'terminado' && !b.rating) finishSheet(b); }
   else if (t.id === 'brev') { const b = book(t.dataset.id); b.review = t.value.trim(); await save('books', b); toast('Reseña guardada.'); }
   else if (t.dataset.set) { const n = Math.max(1, Math.round(num(t.value))); t.value = n; await setSet({ [t.dataset.set]: n }); toast('Meta guardada.'); }
@@ -607,7 +615,7 @@ let fot; const folderLater = () => { if (!FO.name()) return; clearTimeout(fot); 
 let st; onChange(() => { folderLater(); if (S.set.token) { clearTimeout(st); st = setTimeout(() => sync().catch(() => {}), 8000); } });
 
 /* ---------- Arranque ---------- */
-await open(); await FO.init();
+await open(); await FO.init(); CR.modo(S.set.glass); CR.iniciar();
 if (DEMO && !S.books.length) await (await import('./demo.js')).seed({ save, put, uid, ymd, addD, setSet });
 route();
 if (S.set.token && navigator.onLine) sync().then(() => { if (!sheet.open && !reader && !/^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName)) route(); }).catch(() => {});

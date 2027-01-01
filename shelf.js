@@ -4,6 +4,7 @@ import * as CI from './citas.js';
 const $ = (s, r = document) => r.querySelector(s);
 // La franja de citas ocupa el lugar de un estante; los demás conservan su altura.
 const PRE = c => [['Grande', 2, 2], ['Mediana', 3, 3], ['Compacta', 5, 5]].map(([t, a, b]) => [t, a, b - (c ? 1 : 0)]);
+const navAlto = () => { const n = $('#nav').getBoundingClientRect(); return n.height ? innerHeight - n.top + 4 : 0; };
 const cfg = () => { const s = S.set.shelf || {}, c = { cols: innerWidth > 760 ? 7 : 3, rows: 2, fit: true, titles: false, citas: true, show: '', sort: 'added', ...s }; if (s.citas === undefined && s.rows > 2) c.rows = s.rows - 1; return c; };
 const maxC = () => Math.min(14, Math.max(3, Math.floor(innerWidth / 44)));
 let U, open = false, page = 0;
@@ -23,7 +24,7 @@ function pager() { const P = $('#pager'); if (P) P.innerHTML = pages > 1 ? `<but
 export function draw() {
   const el = $('#shelf'); if (!el) return;
   const c = cfg(), W = el.clientWidth, wide = innerWidth > 759, cols = Math.min(c.cols, maxC()), rows = c.rows, l = list(c), per = cols * rows; pages = Math.max(1, Math.ceil(l.length / per)); page = Math.min(page, pages - 1);
-  const H = innerHeight - $('#shtop').offsetHeight - (pages > 1 ? 46 : 8) - (wide ? 58 : $('#nav').offsetHeight), pad = Math.max(12, W * .035), gap = Math.max(5, W / cols * .1), hq = c.citas ? Math.max(118, H / (rows + 1)) : 0, R = (H - hq) / rows, plank = c.titles ? 34 : Math.max(8, Math.min(16, R * .07)), air = Math.max(8, Math.min(26, R * .1));
+  const H = innerHeight - $('#shtop').offsetHeight - (pages > 1 ? 46 : 8) - (wide ? 112 : navAlto()), pad = Math.max(12, W * .035), gap = Math.max(5, W / cols * .1), hq = c.citas ? Math.max(118, H / (rows + 1)) : 0, R = (H - hq) / rows, plank = c.titles ? 34 : Math.max(8, Math.min(16, R * .07)), air = Math.max(8, Math.min(26, R * .1));
   let w = (W - 2 * pad - gap * (cols - 1)) / cols; if (c.fit) w = Math.max(24, Math.min(w, (R - plank - air) / 1.5));
   const rowH = c.fit ? Math.max(R, w * 1.5 + plank + air) : w * 1.5 + plank + air;
   el.style.cssText = `--w:${w}px;--rh:${rowH}px;--pl:${plank}px;--pad:${pad}px;--cols:${cols};--gap:${gap}px`;
